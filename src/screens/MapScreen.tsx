@@ -199,6 +199,7 @@ export default function MapScreen({ navigate }: { navigate: NavigateFn }) {
     navigate("event-detail", { eventId: event.id })
   }
   const selectedIds = new Set(selected.map(event => event.id))
+  const filteredById = useMemo(() => new Map(filtered.map(item => [item.id, item])), [filtered])
   // Every active choice in the sheet counts: date, activities, time and place.
   const advancedCount = (filters.place ? 1 : 0) + (filters.timeFrom ? 1 : 0) + (filters.datePreset !== "all" ? 1 : 0) + (filters.interestIds.length ? 1 : 0)
   const anyFilter = advancedCount > 0 || filters.interestIds.length > 0 || filters.datePreset !== "all"
@@ -213,7 +214,7 @@ export default function MapScreen({ navigate }: { navigate: NavigateFn }) {
       <MapView ref={map} provider={MAP_PROVIDER} testID="event-map" style={StyleSheet.absoluteFill} initialRegion={INITIAL_REGION} {...DARK_MAP_PROPS}
         rotateEnabled={false} pitchEnabled={false} showsCompass={false}
         showsUserLocation={showUser} showsMyLocationButton={false} showsBuildings={false} showsTraffic={false} toolbarEnabled={false}
-        onMapReady={() => setReady(true)} onRegionChange={setRegion} onRegionChangeComplete={setRegion}
+        onMapReady={() => setReady(true)} onRegionChangeComplete={setRegion}
         onPanDrag={() => { centered.current = true }}
         onPress={() => setSelected([])} legalLabelInsets={{ top: 0, left: 8, right: 8, bottom: navInset + 8 }}>
         <BaseTiles />
@@ -221,7 +222,7 @@ export default function MapScreen({ navigate }: { navigate: NavigateFn }) {
           const [longitude, latitude] = feature.geometry.coordinates
           const props = feature.properties
           const isCluster = "cluster" in props && props.cluster
-          const event = !isCluster ? filtered.find(item => item.id === props.eventId) : undefined
+          const event = !isCluster ? filteredById.get(props.eventId) : undefined
           const count = isCluster ? Number(props.point_count) : 1
           const active = !!event && selectedIds.has(event.id)
           const labeled = !isCluster && (zoom >= 14 || active)
@@ -229,7 +230,7 @@ export default function MapScreen({ navigate }: { navigate: NavigateFn }) {
           // (or gains its label) the old bitmap stays behind and the larger icon is clipped. A new key per look
           // makes the marker be created again at its new size.
           return <Marker key={isCluster ? `cluster-${props.cluster_id}` : `${props.eventId}-${active ? "on" : "off"}-${labeled ? "label" : "pin"}`} coordinate={{ latitude, longitude }} opacity={markerOpacity}
-            tracksViewChanges={true} zIndex={active ? 4 : isCluster ? 2 : 3}
+            tracksViewChanges={false} zIndex={active ? 4 : isCluster ? 2 : 3}
             onPress={press => {
               press.stopPropagation()
               if (isCluster) {

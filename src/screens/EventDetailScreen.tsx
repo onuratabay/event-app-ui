@@ -5,7 +5,8 @@ import EventShareSheet from "../components/EventShareSheet";
 import { palette } from "../theme/palette";
 import { useBottomNavInset } from "../components/BottomNav";
 import { onSocket, socketAction, watchEvent } from '../services/socket';
-import { participate, getApiErrorMessage, getEvent, getEventCandidateCount, cancelEvent, createEventCode } from "../api/client";
+import { participate, getApiErrorMessage, getEvent, getEventCandidateCount, cancelEvent, createEventCode, reportEvent } from "../api/client";
+import ActionSheet from "../components/ActionSheet";
 import { GeneratedCode } from "../components/GeneratedCode";
 import { formatScore } from "../events/score";
 import { eventPhase, isRoomReady, isUnlimitedCapacity, mapApiEvent, participantCount } from "../native/Store";
@@ -64,6 +65,7 @@ export default function EventDetailScreen({
     && event.currentParticipants < (isUnlimitedCapacity(event.maxParticipants) && !event.inviteOnly ? event.minParticipants : event.maxParticipants);
   // People in the availability pool who match this event and wait for an invitation; refreshed after the invite sheet closes.
   const [waitingCount, setWaitingCount] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
   useEffect(() => {
     if (!eventId || !canInvite || inviteOpen) return;
     let active = true;
@@ -266,12 +268,34 @@ export default function EventDetailScreen({
               hint="Kod 24 saat geçerli. Kodu kullanan misafirlerin sorumluluğu sende; katıldıkları etkinliklerde aldıkları puanlar senin referans puanına yansır." />
           </GlassCard>}
 
+          {event.host.id !== store.user.id && !!store.user.id && <Box style={{ alignItems: "center", paddingTop: 4 }}>
+            <Touch accessibilityLabel="Etkinliği şikayet et" onPress={() => setReportOpen(true)} style={{ paddingHorizontal: 14, paddingVertical: 8, minHeight: 40, justifyContent: "center" }}>
+              <Label style={[[ui.textXs], { color: "rgba(241,245,249,0.5)" }]}>Etkinliği şikayet et</Label>
+            </Touch>
+          </Box>}
+
         </Box>
       </Scroll>
 
       {shareOpen && <EventShareSheet event={event} onClose={() => setShareOpen(false)} />}
 
       {inviteOpen && <InviteCandidatesSheet eventId={event.id} inviteOnly={!!event.inviteOnly} onClose={() => setInviteOpen(false)} />}
+
+      {reportOpen && <ActionSheet title="Etkinliği neden şikayet ediyorsun?" onClose={() => setReportOpen(false)} options={[
+        "Uygunsuz içerik veya açıklama",
+        "Yanıltıcı veya sahte etkinlik",
+        "Spam veya ticari tanıtım",
+        "Güvenlik endişesi",
+        "Diğer",
+      ].map(reason => ({
+        label: reason,
+        danger: true,
+        onPress: () => {
+          void reportEvent(event.id, `Etkinlik şikayeti (${reason}) · ${event.title}`)
+            .then(() => showAlert("Şikayetin alındı", "Ekibimiz en kısa sürede inceleyecek. Teşekkürler."))
+            .catch(cause => showAlert("Şikayet gönderilemedi", getApiErrorMessage(cause)));
+        },
+      }))} />}
     </Box>;
 }
 

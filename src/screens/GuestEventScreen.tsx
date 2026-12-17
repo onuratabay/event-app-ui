@@ -62,8 +62,8 @@ export default function GuestEventScreen() {
     return () => { active = false; if (generation.current === captured) generation.current++ }
   }, [code, ready])
   useEffect(() => {
-    if (guest?.name) setName(guest.name)
-  }, [guest?.name])
+    setName(guest?.code === code ? (guest?.name ?? '') : '')
+  }, [code, guest?.code, guest?.name])
   const join = async () => {
     if (!code || !name.trim() || pending.current) return
     const captured = generation.current

@@ -5,7 +5,7 @@ import { gatedScreen } from "../native/access";
 import { useStore } from "../native/Store";
 import type { Screen } from "../types";
 import { CategoryIcon } from "../components/Icons";
-import { getCurrentUser, hasSession, logout } from "../api/client";
+import { getCurrentUser, hasSession, isAuthError, logout } from "../api/client";
 import { useEffect, useRef } from "react";
 import { Animated, Easing } from "react-native";
 import { AtmoBackground } from "../components/GlassUI";
@@ -34,10 +34,14 @@ export default function SplashScreen({
           const me = await getCurrentUser();
           destination = gatedScreen(me.status?.enum, me) ?? "discover";
         }
-      } catch {
-        // A stale local token must never open an empty authenticated feed.
-        await logout().catch(() => {});
-        destination = "login";
+      } catch (error) {
+        // Only explicit auth rejection clears credentials; offline / timeout / 5xx keeps the saved session intact.
+        if (isAuthError(error)) {
+          await logout().catch(() => {});
+          destination = "login";
+        } else {
+          destination = "discover";
+        }
       }
       // Discover opens with its feed ready: the account load already runs during the animation;
       // a slow network waits at most 6 s in total before the page opens and finishes loading there.

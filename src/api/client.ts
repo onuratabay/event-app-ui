@@ -4,6 +4,7 @@ import { resolveApiUrl } from "./config"
 import { apiLoading } from "./loading"
 import { clearChatCache } from "../services/chat-cache"
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from "./token-store"
+import { getLanguage, registerLanguageChangeListener, t } from "../i18n"
 
 /**
  * The development computer (Metro's host:port) in a development build. SDK 58 development builds no longer
@@ -28,6 +29,12 @@ export const photoUri = (uri: string) => uri.startsWith("/photos/") ? `${API_URL
 /** This build's version (app.json "version"); sent with every request so the server knows which app is calling. */
 export const APP_VERSION = Constants.expoConfig?.version ?? "0.0.0"
 class ApiConnectionError extends Error {}
+export function isAuthError(error: unknown): boolean {
+  return error instanceof Error && /^API (401|403):/.test(error.message)
+}
+export function isConnectionError(error: unknown): boolean {
+  return error instanceof ApiConnectionError
+}
 
 export interface ApiEvent {
   id: string
@@ -83,16 +90,17 @@ interface AuthResponse {
   user: unknown
 }
 
-export function getApiErrorMessage(error: unknown, fallback = "Lütfen tekrar dene.") {
-  if (error instanceof ApiConnectionError) return error.message
-  if (!(error instanceof Error)) return fallback
+export function getApiErrorMessage(error: unknown, fallback = t("Lütfen tekrar dene.")) {
+  if (error instanceof ApiConnectionError) return t(error.message)
+  if (!(error instanceof Error)) return t(fallback)
   const match = error.message.match(/\{[\s\S]*\}$/)
-  if (!match) return fallback
+  if (!match) return t(fallback)
   try {
     const payload = JSON.parse(match[0]) as { errors?: Array<{ message?: string }>; message?: string | string[] }
-    return payload.errors?.map((item) => item.message).filter(Boolean).join(" ") || (Array.isArray(payload.message) ? payload.message.join(" ") : payload.message) || fallback
+    const msg = payload.errors?.map((item) => item.message).filter(Boolean).join(" ") || (Array.isArray(payload.message) ? payload.message.join(" ") : payload.message)
+    return msg ? t(msg) : t(fallback)
   } catch {
-    return fallback
+    return t(fallback)
   }
 }
 
@@ -107,7 +115,7 @@ type RequestOptions = RequestInit & { background?: boolean; guest?: boolean; mem
 async function request<T>(path: string, requestOptions: RequestOptions = {}, retryAuth = true): Promise<T> {
   const { background = false, guest = false, memberReturn = false, timeoutMs = 10000, ...options } = requestOptions
   if (!guest && guestAccountIsolation?.() && !(memberReturn && path === '/auth/me')) {
-    throw new ApiConnectionError('Misafir oturumunda yalnızca davet edilen etkinliğe erişebilirsin.')
+    throw new ApiConnectionError(t('Misafir oturumunda yalnızca davet edilen etkinliğe erişebilirsin.'))
   }
   if (!background) apiLoading.begin()
   const started = Date.now()
@@ -127,6 +135,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}, ret
     signal: controller.signal,
     headers: {
       Accept: "application/json",
+      "Accept-Language": getLanguage(),
       "Content-Type": "application/json",
       "X-App-Version": APP_VERSION,
       "X-App-Platform": Platform.OS,
@@ -138,8 +147,8 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}, ret
   } catch {
     if (__DEV__) console.debug('[API REQUEST]', { endpoint: counterKey, durationMs: Date.now() - started, responseBytes: 0, status: 'network_error', count: apiRequestCounts[counterKey] })
     throw new ApiConnectionError(controller.signal.aborted
-      ? "Sunucu zamanında yanıt vermedi. Biraz sonra tekrar dene."
-      : "Sunucuya bağlanılamadı. İnternet bağlantını kontrol et ve tekrar dene.")
+      ? t("Sunucu zamanında yanıt vermedi. Biraz sonra tekrar dene.")
+      : t("Sunucuya bağlanılamadı. İnternet bağlantını kontrol et ve tekrar dene."))
   } finally {
     clearTimeout(timeout)
     options.signal?.removeEventListener("abort", cancel)
@@ -180,10 +189,19 @@ async function refreshSession(): Promise<boolean> {
   refreshing = (async () => {
     const refreshToken = await getRefreshToken()
     if (!refreshToken) return false
-    const tokens = await request<TokenResponse>("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken }) }, false)
-    if (version !== sessionVersion) return false
-    await saveTokens(tokens, version)
-    return version === sessionVersion
+    try {
+      const tokens = await request<TokenResponse>("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken }) }, false)
+      if (version !== sessionVersion) return false
+      await saveTokens(tokens, version)
+      return version === sessionVersion
+    } catch (error) {
+      // A rejected refresh token (401/403) is permanently dead: clear tokens so callers stop retrying forever.
+      if (isAuthError(error) && version === sessionVersion) {
+        await clearTokens().catch(() => {})
+        return false
+      }
+      throw error
+    }
   })().finally(() => { refreshing = null })
   return refreshing
 }
@@ -192,6 +210,7 @@ async function refreshSession(): Promise<boolean> {
 // only, so nothing here survives an app restart. Keys starting with "user:" belong to the
 // signed-in account and are dropped on sign-in, sign-out and account changes.
 const sessionCache = new Map<string, { expires: number; value: Promise<unknown> }>()
+registerLanguageChangeListener(() => { sessionCache.clear() })
 const HOURS = 60 * 60 * 1000
 function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const hit = sessionCache.get(key)
@@ -214,9 +233,9 @@ export function clearSessionCache(scope: "user" | "all" = "all") {
 
 /** Registration, before the account exists: a 6-digit code (2 minutes) to the address. */
 // Sent only when the email and phone are free and the password meets the rules (409 / 400 otherwise).
-export const sendRegisterEmailCode = (email: string, phoneNumber: string, password: string) => request<{ sent: boolean; expiresAt: string; resendAfter: number }>("/auth/register/email-code", { method: "POST", body: JSON.stringify({ email: email.trim(), phoneNumber, password, language: "tr" }) }, false)
+export const sendRegisterEmailCode = (email: string, phoneNumber: string, password: string) => request<{ sent: boolean; expiresAt: string; resendAfter: number }>("/auth/register/email-code", { method: "POST", body: JSON.stringify({ email: email.trim(), phoneNumber, password, language: getLanguage() }) }, false)
 /** The right code returns the proof `register` needs (valid for 30 minutes). */
-export const verifyRegisterEmail = (email: string, code: string) => request<{ emailVerificationToken: string }>("/auth/register/verify-email", { method: "POST", body: JSON.stringify({ email: email.trim(), code, language: "tr" }) }, false)
+export const verifyRegisterEmail = (email: string, code: string) => request<{ emailVerificationToken: string }>("/auth/register/verify-email", { method: "POST", body: JSON.stringify({ email: email.trim(), code, language: getLanguage() }) }, false)
 export async function register(input: {
   firstName: string
   lastName: string
@@ -231,7 +250,7 @@ export async function register(input: {
 }) {
   const response = await request<AuthResponse>("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ ...input, language: "tr" }),
+    body: JSON.stringify({ ...input, language: getLanguage() }),
   })
   clearSessionCache("user")
   await saveTokens(response.tokens)
@@ -242,7 +261,7 @@ export async function register(input: {
 export async function login(phoneNumber: string, password: string) {
   const response = await request<AuthResponse>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ phoneNumber, password, language: "tr" }),
+    body: JSON.stringify({ phoneNumber, password, language: getLanguage() }),
   })
   clearSessionCache("user")
   await saveTokens(response.tokens)
@@ -256,8 +275,8 @@ export async function logout() {
   await beforeLogout?.().catch(() => {})
   sessionVersion++
   clearSessionCache("user")
-  // Saved chats belong to the account: they leave the phone with it.
-  void clearChatCache()
+  // Saved chats belong to the account: they leave the phone with it before another account can sign in.
+  await clearChatCache().catch(() => {})
   const removal = tokenWrites.then(clearTokens)
   tokenWrites = removal.catch(() => {})
   await removal
@@ -295,7 +314,7 @@ export async function getMapEvents(signal?: AbortSignal, filters: { dateFrom?: s
   const events = new Map<string, ApiEvent>()
   let total = 0
   for (let page = 1; page <= 5; page++) {
-    const result = await request<EventListResponse>(`/events?page=${page}&limit=100${query}`, { signal })
+    const result = await request<EventListResponse>(`/events?page=${page}&limit=100${query}`, { signal, background: true })
     total = result.total
     for (const event of result.items) events.set(event.id, event)
     if (page * 100 >= total || !result.items.length) break
@@ -366,21 +385,22 @@ export const decideInterest = (id: string, decision: 'approved' | 'rejected') =>
 /** Stock cover images of an interest (empty for a member-proposed one until an admin adds some). */
 export const getInterestImages = (interestId: string) => request<Array<{ id: string }>>(`/interests/${encodeURIComponent(interestId)}/images`, { background: true })
 export function getMapInterests(_signal?: AbortSignal) {
-  return cached("interests", 6 * HOURS, () => request<Array<{ id: string; name: string; slug: string; levels?: InterestLevel[]; requiresCover?: boolean; featured?: boolean }>>("/interests", { headers: { "Accept-Language": "tr" } }))
+  const lang = getLanguage()
+  return cached(`interests:${lang}`, 6 * HOURS, () => request<Array<{ id: string; name: string; slug: string; levels?: InterestLevel[]; requiresCover?: boolean; featured?: boolean }>>("/interests", { headers: { "Accept-Language": lang } }))
 }
 
 export interface VersionPolicy { minimumVersion: { ios: string; android: string }; storeUrl: { ios: string | null; android: string | null } }
 /** Forced update: the lowest supported version per platform and the store links (public, no session needed). */
 export const getVersionPolicy = () => request<VersionPolicy>("/app/version-policy", { background: true, guest: true, timeoutMs: 6000 }, false)
 export function forgotPassword(email: string) {
-  return request<{ message: string }>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email: email.trim(), language: "tr" }) }, false)
+  return request<{ message: string }>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email: email.trim(), language: getLanguage() }) }, false)
 }
 /** Checks the 6-digit emailed code (does not use it up); 5 wrong tries cancel the request. */
 export function verifyResetCode(email: string, code: string) {
-  return request<{ valid: true }>("/auth/verify-reset-code", { method: "POST", body: JSON.stringify({ email: email.trim(), code, language: "tr" }) }, false)
+  return request<{ valid: true }>("/auth/verify-reset-code", { method: "POST", body: JSON.stringify({ email: email.trim(), code, language: getLanguage() }) }, false)
 }
 export function resetPassword(email: string, code: string, newPassword: string) {
-  return request<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify({ email: email.trim(), code, newPassword, language: "tr" }) }, false)
+  return request<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify({ email: email.trim(), code, newPassword, language: getLanguage() }) }, false)
 }
 
 // Admin only: membership applications. The server rejects these calls for non-admin accounts.
@@ -469,11 +489,11 @@ export const updateProfile = (value: Partial<ApiUser>) => request<ApiUser>('/use
 // The server bumps the token version, so every session (this one too) must sign in again afterwards.
 // The server signs out every other device; this one gets a fresh token pair and stays signed in.
 export async function changePassword(oldPassword: string, newPassword: string) {
-  const response = await request<{ message: string; tokens: TokenResponse }>('/auth/password', { method: 'PATCH', body: JSON.stringify({ oldPassword, newPassword, language: 'tr' }) })
+  const response = await request<{ message: string; tokens: TokenResponse }>('/auth/password', { method: 'PATCH', body: JSON.stringify({ oldPassword, newPassword, language: getLanguage() }) })
   await saveTokens(response.tokens)
   return response
 }
-export const deleteAccount = (password: string) => request<{ message: string }>('/users/me', { method: 'DELETE', body: JSON.stringify({ password, language: 'tr' }) })
+export const deleteAccount = (password: string) => request<{ message: string }>('/users/me', { method: 'DELETE', body: JSON.stringify({ password, language: getLanguage() }) })
 export const setProfilePhoto = (photo: string) => request('/users/me/photo', { method: photo ? 'PUT' : 'DELETE', ...(photo ? { body: JSON.stringify({ photo }) } : {}) })
 export const getPreferences = () => shared('user:preferences', () => request<Preferences>('/users/me/preferences', { background: true }))
 let preferenceWrites = Promise.resolve<unknown>(undefined)
@@ -525,7 +545,10 @@ export function setFavorite(id: string, saved: boolean): { done: Promise<unknown
   const done = (favoriteQueue.get(id) ?? Promise.resolve()).catch(() => {}).then(() => favoriteEvent(id, saved))
   favoriteQueue.set(id, done)
   latestFavorite.set(id, done)
-  void done.finally(() => { if (favoriteQueue.get(id) === done) favoriteQueue.delete(id) }).catch(() => {})
+  void done.finally(() => {
+    if (favoriteQueue.get(id) === done) favoriteQueue.delete(id)
+    if (latestFavorite.get(id) === done) setTimeout(() => { if (latestFavorite.get(id) === done) latestFavorite.delete(id) }, 60_000)
+  }).catch(() => {})
   return { done, isLatest: () => latestFavorite.get(id) === done }
 }
 /** Organizer only, before the start: members are notified and the room stops taking messages. */
@@ -552,7 +575,10 @@ export const getFriendsOf = (userId: string) => request<{ items: Array<{ user: F
 export const removeFriend = (userId: string) => request<{ message: string }>(`/friends/${encodeURIComponent(userId)}`, { method: 'DELETE', background: true })
 export const declineFriendRequest = (userId: string) => request<{ message: string }>(`/friends/requests/${encodeURIComponent(userId)}/decline`, { method: 'POST', background: true })
 export const getInvitations = () => request<EventListResponse>('/events/invitations?limit=50')
-export const getEnums = (group: string) => cached(`enums:${group}`, 6 * HOURS, () => request<Array<{ id: string; enum: string; name: string }>>(`/enum-values?group=${group}`))
+export const getEnums = (group: string) => {
+  const lang = getLanguage()
+  return cached(`enums:${group}:${lang}`, 6 * HOURS, () => request<Array<{ id: string; enum: string; name: string }>>(`/enum-values?group=${group}`, { headers: { "Accept-Language": lang } }))
+}
 // Creating can take long (cover moderation); a retry with the same clientRequestId returns the same event instead of a duplicate.
 export const createEvent = (value: Record<string, unknown>) => request<ApiEvent>('/events', { method: 'POST', body: JSON.stringify(value), timeoutMs: 30000 })
 export interface ApiMessage { kind?: 'message' | 'announcement' | 'system'; id: string; text: string; createdAt: string; editedAt?: string | null; deleted?: boolean; user: { id: string; firstName: string; lastName: string }; /** "Cevapla": the earlier message of this room it answers. */ replyTo?: RoomReply | null }
@@ -562,7 +588,12 @@ export const editMessage = (eventId: string, messageId: string, text: string) =>
 export const deleteMessage = (eventId: string, messageId: string) => request<ApiMessage>(`/events/${eventId}/messages/${messageId}`, { method: 'DELETE', background: true })
 // When each other member last read the room ("görüldü").
 export const getMessageReads = (eventId: string) => request<{ items: Array<{ userId: string; readAt: string }> }>(`/events/${eventId}/messages/reads`, { background: true })
-export const reportUser = (userId: string, description: string) => request<{ message: string }>(`/reports/users/${userId}`, { method: 'POST', body: JSON.stringify({ description, language: 'tr' }) })
+export const reportUser = (userId: string, description: string) => request<{ message: string }>(`/reports/users/${encodeURIComponent(userId)}`, { method: 'POST', body: JSON.stringify({ description, language: getLanguage() }) })
+export const reportEvent = (eventId: string, description: string) => request<{ message: string }>(`/reports/events/${encodeURIComponent(eventId)}`, { method: 'POST', body: JSON.stringify({ description, language: getLanguage() }) })
+export interface BlockedUser { id: string; firstName: string; lastName: string; blockedAt: string }
+export const getBlockedUsers = () => request<{ items: BlockedUser[] }>('/users/me/blocks', { background: true })
+export const blockUser = (userId: string) => request<{ blocked: true }>(`/users/${encodeURIComponent(userId)}/block`, { method: 'POST' })
+export const unblockUser = (userId: string) => request<{ blocked: false }>(`/users/${encodeURIComponent(userId)}/block`, { method: 'DELETE' })
 // A room opens with its latest 20 messages; each older page is another 20.
 export const MESSAGE_PAGE_SIZE = 20
 // `after`: only messages newer than the device's newest (a small catch-up for a cached room).

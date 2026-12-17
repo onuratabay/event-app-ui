@@ -1,6 +1,7 @@
 import ContextualTip from "../walkthrough/ContextualTip"
 import { showAlert } from "../components/AppDialog"
 import { useWalkthroughScreenBlocker } from "../walkthrough/activity"
+import { getLocaleTag } from "../i18n";
 import { palette } from "../theme/palette";
 import { useBottomNavInset } from "../components/BottomNav";
 import { UsersIcon, LocationIcon, ClockIcon, StarIcon, SendIcon } from "../components/Icons";
@@ -15,7 +16,7 @@ import * as Clipboard from "expo-clipboard";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AtmoBackground, GlassFill } from "../components/GlassUI";
 import ActionSheet, { REPORT_REASONS, type SheetOption } from "../components/ActionSheet";
-import { deleteMessage, editMessage, getApiErrorMessage, getEvent, getEventActivity, getMessageReads, getMessages, markRoomRead, putPreference, renameRoom, reportUser, sendMessage, type ApiMessage } from "../api/client";
+import { blockUser, deleteMessage, editMessage, getApiErrorMessage, getEvent, getEventActivity, getMessageReads, getMessages, markRoomRead, putPreference, renameRoom, reportUser, sendMessage, type ApiMessage } from "../api/client";
 import { EMPTY_USER, defaultRoomTitle, mapApiEventPreservingCover, participantCount, roomTitle, setOpenRoom } from "../native/Store";
 import { cachedRoom, hydrateChatCache, markRoomListRead, markRoomSynced, rememberRoom, type CachedRoomMessage, type RoomQuote } from "../services/chat-cache";
 import { QUICK_REPLIES, ReplyBar, ReplyQuote, SwipeToReply } from "../components/ChatReply";
@@ -53,7 +54,7 @@ function dayLabel(iso?: string) {
   const diff = Math.round((today.getTime() - day.getTime()) / 86400000);
   if (diff === 0) return "Bugün";
   if (diff === 1) return "Dün";
-  return date.toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+  return date.toLocaleDateString(getLocaleTag(), { day: "numeric", month: "long" });
 }
 export default function EventRoomScreen({
   navigate,
@@ -139,7 +140,7 @@ export default function EventRoomScreen({
     sentQuotes.current.set(id, quote);
     void AsyncStorage.setItem(quotesKey, JSON.stringify([...sentQuotes.current].slice(-200))).catch(() => {});
   };
-  const mapMessage = (message: ApiMessage): RoomMessage => ({ id: message.id, createdAt: message.createdAt, announcement: message.kind === 'announcement', system: message.kind === 'system', deleted: message.deleted === true, edited: Boolean(message.editedAt), text: message.text, time: new Date(message.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }), user: { ...EMPTY_USER, id: message.user.id, name: `${message.user.firstName} ${message.user.lastName}`.trim() },
+  const mapMessage = (message: ApiMessage): RoomMessage => ({ id: message.id, createdAt: message.createdAt, announcement: message.kind === 'announcement', system: message.kind === 'system', deleted: message.deleted === true, edited: Boolean(message.editedAt), text: message.text, time: new Date(message.createdAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }), user: { ...EMPTY_USER, id: message.user.id, name: `${message.user.firstName} ${message.user.lastName}`.trim() },
     ...(message.replyTo ? { replyTo: { id: message.replyTo.id, text: message.replyTo.text, deleted: message.replyTo.deleted === true, userId: message.replyTo.user.id, name: `${message.replyTo.user.firstName} ${message.replyTo.user.lastName}`.trim() } }
       : sentQuotes.current.has(message.id) ? { replyTo: sentQuotes.current.get(message.id) } : {}) });
   // Replies quoting an incoming (e.g. edited or deleted) message show its new text too.
@@ -312,7 +313,7 @@ export default function EventRoomScreen({
       return;
     }
     const now = new Date().toISOString();
-    const local: RoomMessage = { id: `local-${now}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now, text, pending: true, time: new Date(now).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }), user: { ...ME },
+    const local: RoomMessage = { id: `local-${now}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now, text, pending: true, time: new Date(now).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }), user: { ...ME },
       ...(replyTo ? { replyTo: { id: replyTo.id, text: replyTo.text.slice(0, 300), userId: replyTo.user.id, name: replyTo.user.name } } : {}) };
     upsert([local]); setInput(''); setReplyTo(null);
     void socketAction('chat:typing', { eventId, typing: false }).catch(() => {});
@@ -352,16 +353,40 @@ export default function EventRoomScreen({
         .catch(cause => showAlert("Şikayet gönderilemedi", getApiErrorMessage(cause)));
     } })),
   });
+  const confirmBlock = (targetId: string, name: string) => {
+    showAlert(
+      `${name} engellensin mi?`,
+      "Bu kişinin mesajları ve etkinlikleri artık sana gösterilmez ve seninle iletişim kuramaz.",
+      [
+        { text: "Vazgeç", style: "cancel" },
+        {
+          text: "Engelle",
+          style: "destructive",
+          onPress: () => {
+            void blockUser(targetId)
+              .then(() => {
+                setMessages(prev => prev.filter(m => m.user.id !== targetId));
+                showAlert("Kullanıcı engellendi", `${name} engellendi. Ayarlar > Gizlilik ve izinler üzerinden yönetebilirsin.`);
+              })
+              .catch(cause => showAlert("Engellenemedi", getApiErrorMessage(cause)));
+          },
+        },
+      ],
+    );
+  };
   const openActions = (msg: RoomMessage) => {
-    if (cancelled) return;
     if (msg.deleted || !event) return;
     const mine = msg.user.id === ME.id;
     const isOwner = event.host.id === ME.id;
+    const isGuest = msg.user.id.startsWith("guest:");
     const options: SheetOption[] = [{ label: "Kopyala", onPress: () => { void Clipboard.setStringAsync(msg.text).catch(() => {}); } }];
-    if (canReply(msg)) options.unshift({ label: "Cevapla", onPress: () => startReply(msg) });
-    if (mine && !msg.announcement) options.push({ label: "Düzenle", onPress: () => { setReplyTo(null); setEditing(msg); setInput(msg.text); } });
-    if (mine || isOwner) options.push({ label: "Sil", danger: true, onPress: () => removeMessage(msg) });
-    if (!mine) options.push({ label: "Şikayet et", danger: true, onPress: () => report(msg) });
+    if (!cancelled && canReply(msg)) options.unshift({ label: "Cevapla", onPress: () => startReply(msg) });
+    if (!cancelled && mine && !msg.announcement) options.push({ label: "Düzenle", onPress: () => { setReplyTo(null); setEditing(msg); setInput(msg.text); } });
+    if (!cancelled && (mine || isOwner)) options.push({ label: "Sil", danger: true, onPress: () => removeMessage(msg) });
+    if (!mine && !isGuest) {
+      options.push({ label: "Şikayet et", danger: true, onPress: () => report(msg) });
+      options.push({ label: "Kullanıcıyı engelle", danger: true, onPress: () => confirmBlock(msg.user.id, firstName(msg.user.id)) });
+    }
     setSheet({ title: msg.text.slice(0, 80), options });
   };
   const toggleMute = async (value: boolean) => {

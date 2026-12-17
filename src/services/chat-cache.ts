@@ -70,9 +70,9 @@ function persist(meId: string) {
 /** Sign-out: every account's saved chats leave the phone. */
 export async function clearChatCache() {
   for (const timer of timers.values()) clearTimeout(timer)
-  timers.clear(); snapshots.clear(); loading.clear()
+  timers.clear(); snapshots.clear(); loading.clear(); fresh.clear()
   try {
-    const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(PREFIX))
+    const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(PREFIX) || key.startsWith("event-app:room-quotes:"))
     if (keys.length) await AsyncStorage.multiRemove(keys)
   } catch { /* Storage without key listing (tests) or a failed removal: the next account still gets its own keys. */ }
 }
@@ -150,12 +150,17 @@ export function markRoomSynced(meId: string, eventId: string, upTo: string | und
 }
 /** Room message as the server sends it (REST page or live signal). */
 export type ApiRoomMessage = { id: string; text: string; kind?: string; createdAt: string; editedAt?: string | null; deleted?: boolean; user: { id: string; firstName: string; lastName: string } }
-export const roomMessageForCache = (message: ApiRoomMessage): CachedRoomMessage => ({
-  id: message.id, createdAt: message.createdAt, text: message.text,
-  time: new Date(message.createdAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
-  user: { id: message.user.id, name: `${message.user.firstName} ${message.user.lastName}`.trim() },
-  system: message.kind === "system", announcement: message.kind === "announcement", deleted: message.deleted === true, edited: Boolean(message.editedAt),
-})
+export const roomMessageForCache = (message: ApiRoomMessage): CachedRoomMessage => {
+  const parsed = new Date(message.createdAt)
+  const time = Number.isNaN(parsed.getTime()) ? "" : parsed.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const author = message.user
+  return {
+    id: message.id, createdAt: message.createdAt, text: message.text ?? "",
+    time,
+    user: { id: author?.id ?? "", name: `${author?.firstName ?? ""} ${author?.lastName ?? ""}`.trim() || "Üye" },
+    system: message.kind === "system", announcement: message.kind === "announcement", deleted: message.deleted === true, edited: Boolean(message.editedAt),
+  }
+}
 /** A room message arriving while the room is closed: kept so the room opens with it already there. */
 export function appendLiveRoomMessage(meId: string, eventId: string, message: CachedRoomMessage) {
   const thread = snapshot(meId).rooms[eventId]

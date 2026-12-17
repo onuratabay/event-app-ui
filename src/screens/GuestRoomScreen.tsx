@@ -15,6 +15,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import { Box, ChatList, Field, Label, Scroll, Touch } from '../native/UI'
 import { useKeyboardOverlap } from '../native/useKeyboardOverlap'
 import { useScreenActive } from '../native/useScreenActive'
+import { getLocaleTag } from '../i18n'
 import { palette } from '../theme/palette'
 import { ui } from '../theme/styles'
 
@@ -26,7 +27,7 @@ const sameName = (a?: string, b?: string) => !!a && !!b && a.trim().toLocaleLowe
 type Quote = NonNullable<GuestRoomMessage['replyTo']>
 const sentKey = (code: string) => `event-app:guest-sent:${code}`
 
-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' })
 const dayKey = (iso: string) => { const date = new Date(Date.parse(iso) || 0); return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` }
 function dayLabel(iso: string) {
   const date = new Date(iso)
@@ -36,7 +37,7 @@ function dayLabel(iso: string) {
   const diff = Math.round((today.getTime() - day.getTime()) / 86400000)
   if (diff === 0) return 'Bugün'
   if (diff === 1) return 'Dün'
-  return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })
+  return date.toLocaleDateString(getLocaleTag(), { day: 'numeric', month: 'long' })
 }
 // As in the member room: consecutive messages from the same person (same day) are grouped, and messages of
 // the same minute share one time under the last of them.
@@ -83,17 +84,26 @@ export default function GuestRoomScreen() {
     if (code) void AsyncStorage.setItem(sentKey(code), JSON.stringify([...next].slice(-200))).catch(() => {})
     return next
   })
+  const mountedRef = useRef(true)
+  const loadingRef = useRef(false)
+  useEffect(() => () => { mountedRef.current = false }, [])
   const back = () => router.replace({ pathname: '/guest-event', params: code ? { code } : {} } as Href)
   const load = async () => {
-    if (!code || !session) return
+    if (!code || !session || loadingRef.current) return
+    loadingRef.current = true
     try {
       const result = await getGuestMessages(code, session)
+      if (!mountedRef.current) return
       setMessages(result.items); setClosed(''); setError('')
     } catch (cause) {
+      if (!mountedRef.current) return
       if (cause instanceof Error && /^API 403:/.test(cause.message)) setClosed(getApiErrorMessage(cause, 'Etkinlik odası şu anda kapalı.'))
       else if (cause instanceof Error && /^API 401:/.test(cause.message)) back()
       else setError(getApiErrorMessage(cause, 'Mesajlar yüklenemedi.'))
-    } finally { setLoading(false) }
+    } finally {
+      loadingRef.current = false
+      if (mountedRef.current) setLoading(false)
+    }
   }
   useEffect(() => {
     if (!code || !session) { back(); return }

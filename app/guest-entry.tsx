@@ -36,7 +36,8 @@ export default function GuestEntry() {
     <Label style={{ color: palette.muted, fontSize: 14, lineHeight: 22 }}>Sana gönderilen etkinlik davetinin bağlantısını veya davet kodunu buraya yapıştır.</Label>
     <Field accessibilityLabel="Davet bağlantısı veya kodu" value={input} onChangeText={setInput} autoCapitalize="none" autoCorrect={false} placeholder="EWT-…" style={{ minHeight: 52, padding: 14, borderRadius: 14, backgroundColor: palette.surface, color: palette.text, fontSize: 15 }} />
     {error ? <Label accessibilityRole="alert" style={{ color: palette.error }}>{error}</Label> : null}
-    {canReturn && <Touch disabled={busy} onPress={() => void memberReturn()} style={{ color: palette.muted, minHeight: 44 }}>Üyeliğime dön</Touch>}
+    {canReturn ? <Touch disabled={busy} onPress={() => void memberReturn()} style={{ color: palette.muted, minHeight: 44 }}>Üyeliğime dön</Touch>
+      : <Touch disabled={busy} onPress={() => router.replace('/welcome' as Href)} style={{ color: palette.muted, minHeight: 44 }}>Ana ekrana dön</Touch>}
     <Touch disabled={busy || !input.trim()} onPress={() => void open()} gradient={palette.actionGradient} style={{ minHeight: 52, borderRadius: 16, color: palette.text }}>Etkinliği aç</Touch>
   </Box>
 }

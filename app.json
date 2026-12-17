@@ -19,7 +19,9 @@
       "package": "com.eventapp.community",
       "permissions": [],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "icon": "./assets/brand/ewentapp-logo.png",
       "adaptiveIcon": {
@@ -63,7 +65,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Yakınındaki etkinlikleri ve bulunduğun şehre uygun önerileri göstermek için konumuna erişim gerekiyor."
+          "locationWhenInUsePermission": "Yakınındaki etkinlikleri ve bulunduğun şehre uygun önerileri göstermek için konumuna erişim gerekiyor.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
         }
       ],
       [

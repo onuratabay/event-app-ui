@@ -4,7 +4,8 @@ export function parseGuestCode(value: string): string | null {
   if (GUEST_CODE.test(raw)) return raw
   try {
     const url = new URL(raw, 'https://ewent.app')
-    const candidate = url.pathname.match(/\/e\/([^/]+)\/?$/)?.[1] || (url.protocol === 'eventapp:' || url.pathname === '/guest-event' ? url.searchParams.get('code') : null)
+    const eventAppInvite = url.protocol === 'eventapp:' && url.host === 'e' ? url.pathname.replace(/^\/+|\/+$/g, '') : null
+    const candidate = eventAppInvite || url.pathname.match(/\/e\/([^/]+)\/?$/)?.[1] || (url.protocol === 'eventapp:' || url.pathname === '/guest-event' ? url.searchParams.get('code') : null)
     return candidate && GUEST_CODE.test(candidate) ? candidate : null
   } catch { return null }
 }

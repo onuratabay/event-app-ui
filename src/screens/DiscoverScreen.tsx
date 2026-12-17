@@ -6,7 +6,7 @@ import { palette } from "../theme/palette";
 import { CategoryIcon } from "../components/Icons";
 import { getApiErrorMessage, setFavorite } from "../api/client";
 import { FlatList, Platform, RefreshControl, useWindowDimensions } from "react-native";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Line, Path, Polyline } from "react-native-svg";
 import { BrandWordmark } from "../components/Brand";
 import FeedHeaderBackdrop from "../components/FeedHeaderBackdrop";
@@ -22,7 +22,10 @@ import { ui } from "../theme/styles";
 import { AppEvent, NavigateFn } from "../types";
 import * as Location from "expo-location";
 import { isOpenForFeed, sortFeed, type SortOption } from "../discover/sort";
+import { distanceKm } from "../map/filters";
+import { hasCoordinates } from "../map/model";
 import DiscoverEmptyState from "../components/DiscoverEmptyState";
+import { useI18n } from "../i18n";
 interface Props {
   navigate: NavigateFn;
 }
@@ -90,6 +93,7 @@ function SortSheet({
   onChange: (v: SortOption) => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   return <Sheet onClose={onClose} style={[[ui.fixed, ui.inset0, ui.z90, ui.flex, ui.flexCol, ui.justifyEnd]]}>
       <Box style={[[ui.fixed, ui.inset0], {
       backgroundColor: "rgba(0,0,0,0.5)"
@@ -105,7 +109,7 @@ function SortSheet({
         <Box style={[[ui.relative, ui.px5, ui.pt4, ui.pb10]]}>
           <Box style={[[ui.w10, ui.h1, ui.roundedFull, ui.bgWhite15, ui.mxAuto, ui.mb5]]} />
           <Label style={[[ui.textXs, ui.textWhite30, ui.uppercase, ui.trackingWidest, ui.mb4]]}>
-            Sıralama
+            {t("Sıralama")}
           </Label>
           <Box style={[[ui.spaceY15]]}>
             {SORT_OPTIONS.map(opt => <Touch key={opt.value} onPress={() => {
@@ -118,10 +122,10 @@ function SortSheet({
           }]}>
                 <Box>
                   <Label style={[[ui.textSm, ui.fontMedium, current === opt.value ? [ui.textC8a44a] : [ui.textWhite70]]]}>
-                    {opt.label}
+                    {t(opt.label)}
                   </Label>
                   {opt.sub && <Label style={[[ui.textXs, ui.textWhite30, ui.mt05]]}>
-                      {opt.sub}
+                      {t(opt.sub)}
                     </Label>}
                 </Box>
                 {current === opt.value && <Vector width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={palette.accent} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -137,7 +141,7 @@ function SortSheet({
 /* ─── Event card ─── */
 // The card shows no status text; screen readers still hear the event's state.
 const PHASE_A11Y: Record<EventPhase, string> = { started: "başladı", active: "aktif", forming: "katılımcı bekleniyor", cancelled: "iptal edildi", closed: "sona erdi" };
-function EventCard({
+const EventCard = memo(function EventCard({
   event,
   onPress,
   onShare
@@ -165,7 +169,7 @@ function EventCard({
       showAlert('Favori kaydedilemedi', getApiErrorMessage(error));
     });
   };
-  const progress = event.currentParticipants / event.minParticipants;
+  const progress = event.minParticipants > 0 ? Math.min(1, Math.max(0, event.currentParticipants / event.minParticipants)) : 0;
   // Still gathering people only while below the minimum; status turns "started" later, at the start time.
   const isForming = !isRoomReady(event) && !['cancelled', 'closed'].includes(event.status || '');
   const phase = eventPhase(event);
@@ -266,7 +270,7 @@ function EventCard({
         </Box>
       </RippleButton>
     </Box>;
-}
+});
 
 /* ─── Sort icon ─── */
 function SortIcon({
@@ -283,6 +287,7 @@ function SortIcon({
 export default function DiscoverScreen({
   navigate
 }: Props) {
+  const { t } = useI18n();
   // Three 44pt actions per side; the wordmark shrinks on narrow phones so it stays centered.
   const { width: screenWidth } = useWindowDimensions();
   const wordmarkWidth = Math.max(64, Math.min(104, screenWidth - 2 * (12 + 132)));
@@ -298,17 +303,31 @@ export default function DiscoverScreen({
     ? store.events.filter(event => !!store.user.id && event.host.id === store.user.id)
     // An invite-only event you organize or accepted shows at once (the next feed load brings it too).
     : store.events.filter(event => feedIds.has(event.id) || event.inviteOnly && (event.joined || !!store.user.id && event.host.id === store.user.id));
-  // Distance sorts use where the user is right now; asked only when such a sort is chosen.
+  // Distance sorts and "Yakınımda" filter use where the user is right now; asked only when chosen.
   const [deviceLocation, setDeviceLocation] = useState<{ latitude: number; longitude: number } | null>(null);
-  const chooseSort = async (next: SortOption) => {
-    if (next !== "distance-near" && next !== "distance-far") { setSortBy(next); return; }
+  const ensureDeviceLocation = async (reason: string): Promise<{ latitude: number; longitude: number } | null> => {
+    if (deviceLocation) return deviceLocation;
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) { showAlert("Konum izni gerekli", "Mesafeye göre sıralamak için konum iznine ihtiyacımız var."); return; }
+      if (!permission.granted) { showAlert("Konum izni gerekli", reason); return null; }
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setDeviceLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude });
-      setSortBy(next);
-    } catch { showAlert("Konum alınamadı", "Konum servislerini açıp tekrar dene."); }
+      const nextLocation = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      setDeviceLocation(nextLocation);
+      return nextLocation;
+    } catch {
+      showAlert("Konum alınamadı", "Konum servislerini açıp tekrar dene.");
+      return null;
+    }
+  };
+  const chooseSort = async (next: SortOption) => {
+    if (next !== "distance-near" && next !== "distance-far") { setSortBy(next); return; }
+    const loc = await ensureDeviceLocation("Mesafeye göre sıralamak için konum iznine ihtiyacımız var.");
+    if (loc) setSortBy(next);
+  };
+  const chooseFilter = async (label: string) => {
+    if (label !== "Yakınımda") { setActiveFilter(label); return; }
+    const loc = await ensureDeviceLocation("Yakınındaki etkinlikleri göstermek için konum iznine ihtiyacımız var.");
+    if (loc) setActiveFilter(label);
   };
   const [sortOpen, setSortOpen] = useState(false);
   const [shareEvent, setShareEvent] = useState<AppEvent | null>(null);
@@ -322,7 +341,13 @@ export default function DiscoverScreen({
     const today = new Date(); today.setHours(0, 0, 0, 0);
     if (activeFilter === "Bugün") return day.getTime() === today.getTime();
     if (activeFilter === "Bu Hafta") return day >= today && day.getTime() < today.getTime() + 7 * 86400000;
-    if (activeFilter === "Yakınımda") return parseFloat(e.distance.replace(",", ".")) <= 5;
+    if (activeFilter === "Yakınımda") {
+      if (deviceLocation && typeof e.latitude === "number" && typeof e.longitude === "number" && hasCoordinates({ latitude: e.latitude, longitude: e.longitude })) {
+        return distanceKm(deviceLocation, { latitude: e.latitude, longitude: e.longitude }) <= 10;
+      }
+      const parsed = parseFloat(e.distance.replace(",", "."));
+      return Number.isFinite(parsed) && parsed <= 10;
+    }
     return true;
   });
   const sortedEvents = sortFeed(visibleEvents, sortBy, { interests: store.user.interests, location: deviceLocation });
@@ -379,8 +404,8 @@ export default function DiscoverScreen({
         <FeedHeaderBackdrop />
         <Box style={{ height: 68, paddingHorizontal: 12, flexDirection: "row", alignItems: "center" }}>
           <Box style={{ width: 132, flexDirection: "row" }}>
-            <HeaderIconButton plain label="Ara" onPress={() => navigate("search")}><SearchIcon size={20} strokeWidth={1.8} style={{ color: "#f4f5ff" }} /></HeaderIconButton>
-            <HeaderIconButton walkthroughId="discover-sort" plain label="Sıralama ve filtre" selected={isCustomSort} onPress={() => setSortOpen(true)}>
+            <HeaderIconButton plain label={t("Ara")} onPress={() => navigate("search")}><SearchIcon size={20} strokeWidth={1.8} style={{ color: "#f4f5ff" }} /></HeaderIconButton>
+            <HeaderIconButton walkthroughId="discover-sort" plain label={t("Sıralama ve filtre")} selected={isCustomSort} onPress={() => setSortOpen(true)}>
               <Box style={{ color: isCustomSort ? "#c7ceff" : "#f4f5ff" }}><SortIcon active={isCustomSort} /></Box>
             </HeaderIconButton>
           </Box>
@@ -388,7 +413,7 @@ export default function DiscoverScreen({
             <BrandWordmark width={wordmarkWidth} />
           </Box>
           <Box style={{ width: 132, flexDirection: "row", justifyContent: "flex-end" }}>
-            <HeaderIconButton walkthroughId="discover-calendar" plain label="Etkinlik Takvimim" onPress={() => navigate("availability")}><CalendarIcon size={20} strokeWidth={1.8} style={{ color: "#f4f5ff" }} /></HeaderIconButton>
+            <HeaderIconButton walkthroughId="discover-calendar" plain label={t("Etkinlik Takvimim")} onPress={() => navigate("availability")}><CalendarIcon size={20} strokeWidth={1.8} style={{ color: "#f4f5ff" }} /></HeaderIconButton>
             <NotificationButton onPress={() => navigate("notifications")} />
           </Box>
         </Box>
@@ -398,7 +423,7 @@ export default function DiscoverScreen({
           <Box style={[[ui.flex, ui.itemsCenter, ui.gap2]]}>
             {/* Scrollable filters */}
             <Scroll style={[[ui.flex, ui.gap2, ui.pb05, ui.flex1, ui.minW0]]} horizontal>
-              {FILTERS.map(f => <FilterChip key={f.label} label={f.label} emoji={f.emoji} selected={activeFilter === f.label} onPress={() => setActiveFilter(f.label)} />)}
+              {FILTERS.map(f => <FilterChip key={f.label} label={t(f.label)} emoji={f.emoji} selected={activeFilter === f.label} onPress={() => { void chooseFilter(f.label); }} />)}
             </Scroll>
           </Box>
 

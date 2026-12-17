@@ -87,7 +87,7 @@ export default function ForgotPasswordScreen({ navigate }: { navigate: NavigateF
     : stage === "password" ? "Yeni şifreni iki kez yaz."
     : stage === "code" ? `${email.trim()} kayıtlıysa bu adrese 6 haneli bir kod gönderdik. Gelen kutunu ve spam klasörünü kontrol et.`
     : "Hesabına bağlı e-posta adresini yaz; şifreni yenilemen için 6 haneli bir kod gönderelim."
-  return <KeyboardAvoidingView style={s.root} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+  return <Box style={s.root}>
     <AtmoBackground variant="violet" />
     <TopNavBar navigate={navigate} fallback="login" onBack={goBack} title="Şifre İşlemleri" />
     {/* flexGrow 0: the scroll content would stretch to the screen and the inputs (which grow) would drift apart. */}
@@ -130,7 +130,7 @@ export default function ForgotPasswordScreen({ navigate }: { navigate: NavigateF
       {stage === "code" && !expired && <Touch style={s.link} disabled={busy} onPress={sendCode}><Label style={s.linkText}>Kod gelmedi mi? Yeniden gönder</Label></Touch>}
       {stage === "code" && <Touch style={s.link} disabled={busy} onPress={goBack}><Label style={s.linkText}>E-posta adresini değiştir</Label></Touch>}
     </Scroll>
-  </KeyboardAvoidingView>
+  </Box>
 }
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background },

@@ -3,6 +3,7 @@ import { showAlert } from "../components/AppDialog";
 import { useFocusEffect } from "expo-router";
 import { BellIcon, CheckIcon, MessageIcon, StarIcon, UsersIcon } from "../components/Icons";
 import { useBottomNavInset } from "../components/BottomNav";
+import { getLocaleTag } from "../i18n";
 import { palette } from "../theme/palette";
 import { ReferenceNotifications } from "../components/ReferenceNotifications";
 import { EventInvitations } from "../components/EventInvitations";
@@ -167,7 +168,7 @@ export default function NotificationsScreen({ navigate }: { navigate: NavigateFn
         <Box style={{ flex: 1, minWidth: 0, gap: 5 }}>
           <Label style={{ color: palette.text, fontSize: 14, fontFamily: "Outfit-SemiBold", textAlign: "left" }}>{notification.title}</Label>
           <Label style={{ color: palette.muted, fontSize: 12, lineHeight: 18, textAlign: "left" }}>{notification.body}</Label>
-          <Label style={{ color: palette.muted, fontSize: 10, textAlign: "left" }}>{new Date(notification.createdAt).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</Label>
+          <Label style={{ color: palette.muted, fontSize: 10, textAlign: "left" }}>{new Date(notification.createdAt).toLocaleString(getLocaleTag(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</Label>
         </Box>
         {!notification.readAt && <Box accessibilityLabel="Okunmamış" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: palette.accent, marginTop: 5 }} />}
       </Touch>)}

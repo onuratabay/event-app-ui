@@ -83,6 +83,7 @@ Module._load = function (id, parent, isMain) {
       Image: "Image",
       Switch: "Switch",
       Platform: { OS: process.env.TEST_PLATFORM || "ios" },
+      StatusBar: { currentHeight: 24 },
       useWindowDimensions: () => ({ width: global.__testWindowWidth || 390, height: 844, scale: 3, fontScale: 1 }),
       // Tests may answer dialogs through global.__testAlert (e.g. press the destructive button).
       Alert: { alert: (...args) => global.__testAlert?.(...args) },
@@ -420,8 +421,13 @@ async function tap(tree, label) {
   global.__testKeyboardDismissed = false
   await act(async () => birthButton.props.onPress?.({ stopPropagation() {} }))
   assert(global.__testKeyboardDismissed, "Opening the date picker closes the keyboard so it cannot hide the panel")
-  assert(registration.root.findAllByType("Modal").length > 0 && text(registration.toJSON()).includes("Tarih seç"), "Tapping birth date opens the date picker")
-  await tap(registration, "İptal")
+  if (onAndroid) {
+    assert.equal(global.__androidPicker?.mode, "date", "Tapping birth date opens the Android native date picker")
+    await act(async () => global.__androidPicker.onChange({ type: "dismissed" }))
+  } else {
+    assert(registration.root.findAllByType("Modal").length > 0 && text(registration.toJSON()).includes("Tarih seç"), "Tapping birth date opens the date picker")
+    await tap(registration, "İptal")
+  }
   await act(async () => birthField().props.onChangeText("2099-01-01"))
   assert(text(registration.toJSON()).includes("Doğum tarihi gelecekte olamaz"), "Future birth dates are rejected")
   await act(async () => birthField().props.onChangeText("1995-06-15"))
@@ -962,7 +968,13 @@ async function tap(tree, label) {
   }
   await act(async () => notifications.unmount())
   storage.delete("event-app.access-token")
-  const routes=fs.readdirSync(path.join(__dirname,"../app"))
+  const appDir = path.join(__dirname, "../app")
+  const routes = [
+    ...fs.readdirSync(appDir),
+    ...fs.readdirSync(appDir)
+      .filter(entry => entry.startsWith("(") && entry.endsWith(")") && fs.statSync(path.join(appDir, entry)).isDirectory())
+      .flatMap(group => fs.readdirSync(path.join(appDir, group))),
+  ]
   for(const screen of [...names.filter(n=>n!=="Splash"&&n!=="Onboarding").map(n=>n.replace(/[A-Z]/g,(c,i)=>(i?"-":"")+c.toLowerCase())),"onboarding-1","onboarding-2","onboarding-3"]){assert(routes.includes(screen+".tsx"),`Missing route ${screen}`)}
   await act(async () => createEvent.unmount())
   await require("./check-guest-sharing.cjs")({ act, text, storage, tap, audit })
@@ -974,7 +986,7 @@ async function tap(tree, label) {
 })()
   .catch((error) => {
     oldError(error)
-    process.exitCode = 1
+    process.exit(1)
   })
   .finally(() => {
     console.error = oldError

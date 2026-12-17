@@ -15,6 +15,15 @@ export default function HardwareBack() {
   useEffect(() => {
     if (Platform.OS !== "android") return
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (pathname === "/guest-room") {
+        if (router.canGoBack()) router.back()
+        else router.replace("/guest-event")
+        return true
+      }
+      if (pathname === "/guest-entry" && !guest?.guest) {
+        router.replace("/welcome")
+        return true
+      }
       if (guest?.guest || pathname.startsWith("/guest-")) return true
       if (PRE_APP_ROUTES.has(pathname)) return false
       if (router.canGoBack() && canReturnTo(previous)) return false

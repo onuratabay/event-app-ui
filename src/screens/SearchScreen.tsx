@@ -11,6 +11,7 @@ import { getApiErrorMessage, getMapInterests, getUserInterests, searchEvents } f
 import { apiDate, localDate } from "../map/filters";
 import { FilterChip, GlassInput } from "../components/GlassUI";
 import { Box, Field, Label, Picture, Scroll, Touch } from "../native/UI";
+import { useI18n } from "../i18n";
 import { ui } from "../theme/styles";
 import { AppEvent, NavigateFn } from "../types";
 interface Props {
@@ -106,10 +107,16 @@ export default function SearchScreen({
   const searching = Boolean(query.trim()) || filterActive;
   // No autofocus: the keyboard opens only when the user taps the search box.
   const inputRef = useRef<TextInputInstance>(null);
-  const filtered = !searching ? [] : !query.trim() ? EVENTS : EVENTS.filter(e => e.title.toLowerCase().includes(query.toLowerCase()) || e.category.toLowerCase().includes(query.toLowerCase()) || e.location.toLowerCase().includes(query.toLowerCase()));
+  const { t, localeTag } = useI18n();
+  const normalizedQuery = query.trim().toLocaleLowerCase(localeTag);
+  const filtered = !searching ? [] : !normalizedQuery ? EVENTS : EVENTS.filter(e =>
+    e.title.toLocaleLowerCase(localeTag).includes(normalizedQuery)
+    || e.category.toLocaleLowerCase(localeTag).includes(normalizedQuery)
+    || e.location.toLocaleLowerCase(localeTag).includes(normalizedQuery)
+  );
   return <Box style={[[ui.fixed, ui.inset0, ui.bg06060e, ui.flex, ui.flexCol, ui.overflowHidden]]}>
       <AtmoBackground />
-      <TopNavBar navigate={navigate} fallback="discover" title="Ara" />
+      <TopNavBar navigate={navigate} fallback="discover" title={t("Ara")} />
 
       {/* Search bar */}
       <Box walkthroughId="search-query" style={[[ui.relative, ui.px5, ui.pb3, ui.flexShrink0], { paddingTop: 80 }]} enter>

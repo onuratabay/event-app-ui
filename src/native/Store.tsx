@@ -329,7 +329,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (generation !== sessionGeneration.current) return
         const oldFilters = await AsyncStorage.getItem('event-app:map-filters')
         if (generation !== sessionGeneration.current) return
-        if (!preferences.mapFilters && oldFilters) await putPreference('mapFilters', JSON.parse(oldFilters))
+        if (!preferences.mapFilters && oldFilters) {
+          try { await putPreference('mapFilters', JSON.parse(oldFilters)) } catch { /* Ignore corrupt legacy filters. */ }
+        }
       }
       if (generation !== sessionGeneration.current) return
       if (!old?.user?.id || old.user.id === 'me' || old.user.id === remote.id) await AsyncStorage.multiRemove(['event-app:v1', 'event-app:map-filters'])
@@ -445,7 +447,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // A signed-in device keeps its push token current; the permission prompt itself is shown where it is explained.
   useEffect(() => { if (!guestMode && data.user.id) void registerForPush(false) }, [data.user.id, guestMode])
   // Member events are watched first so room openings and cancellations always reach the cached room list.
-  const watchKey = [...data.events].sort((a, b) => Number(isEventMember(b, data.user.id)) - Number(isEventMember(a, data.user.id)) || a.id.localeCompare(b.id)).slice(0, 100).map(e => e.id).sort().join(',')
+  const watchKey = React.useMemo(
+    () => [...data.events].sort((a, b) => Number(isEventMember(b, data.user.id)) - Number(isEventMember(a, data.user.id)) || a.id.localeCompare(b.id)).slice(0, 100).map(e => e.id).sort().join(','),
+    [data.events, data.user.id],
+  )
   useEffect(() => { if (guestMode) return; const releases = watchKey.split(',').filter(Boolean).map(watchEvent); return () => releases.forEach(release => release()) }, [watchKey, data.user.id, guestMode])
   useEffect(() => {
     if (guestMode) return

@@ -6,6 +6,7 @@ import Svg, { Path } from "react-native-svg"
 import { TURKISH_CITIES } from "../content/cities"
 import { palette } from "../theme/palette"
 import { GlassFill, INPUT_FROST } from "./GlassFill"
+import { useI18n } from "../i18n"
 
 // Turkish-aware lowercasing so typing "izmir" finds "İzmir".
 // Turkish-aware lowercasing plus folded letters, so "sanliurfa" finds "Şanlıurfa" and "izmir" finds "İzmir".
@@ -22,6 +23,7 @@ export default function CityPicker({ value, onChange, label = "Şehir", compact 
   /** Offers a clear button on the field and in the sheet; leave off where a city is required. */
   clearable?: boolean
 }) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const cities = TURKISH_CITIES.filter(city => normalize(city).includes(normalize(query.trim())))
@@ -37,11 +39,11 @@ export default function CityPicker({ value, onChange, label = "Şehir", compact 
     return () => { shown.remove(); hidden.remove(); setKeyboard(0) }
   }, [open])
   return <>
-    {!compact && <Text style={s.label}>{label}</Text>}
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value || "seçilmedi"}`} onPress={() => { Keyboard.dismiss(); setOpen(true) }} style={compact ? s.compact : s.field}>
+    {!compact && <Text style={s.label}>{t(label)}</Text>}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${t(label)}: ${value || t("seçilmedi")}`} onPress={() => { Keyboard.dismiss(); setOpen(true) }} style={compact ? s.compact : s.field}>
       {!compact && <GlassFill radius={16} {...INPUT_FROST} />}
-      <Text style={[compact ? s.compactText : s.value, !value && s.placeholder]} numberOfLines={1}>{value || "Şehir seç"}</Text>
-      {!compact && clearable && !!value && <Pressable accessibilityRole="button" accessibilityLabel="Şehri temizle" hitSlop={8} onPress={() => onChange("")} style={s.clear}>
+      <Text style={[compact ? s.compactText : s.value, !value && s.placeholder]} numberOfLines={1}>{value || t("Şehir seç")}</Text>
+      {!compact && clearable && !!value && <Pressable accessibilityRole="button" accessibilityLabel={t("Şehri temizle")} hitSlop={8} onPress={() => onChange("")} style={s.clear}>
         <Svg width={14} height={14} viewBox="0 0 24 24"><Path d="M6 6l12 12M18 6 6 18" stroke={palette.text} strokeWidth={2.4} strokeLinecap="round" /></Svg>
       </Pressable>}
       {/* A drawn chevron (not the "⌄" glyph, which sits low in the font) centres on the text line.
@@ -50,20 +52,20 @@ export default function CityPicker({ value, onChange, label = "Şehir", compact 
     </Pressable>
     {open && <Modal transparent visible animationType="slide" statusBarTranslucent onRequestClose={close}>
       <View style={s.backdrop}>
-        <Pressable accessibilityLabel="Şehir seçimini kapat" onPress={close} style={StyleSheet.absoluteFill} />
+        <Pressable accessibilityLabel={t("Şehir seçimini kapat")} onPress={close} style={StyleSheet.absoluteFill} />
         <SafeAreaView edges={["bottom"]} style={s.panel}><GlassFill kind="sheet" topRadius={24} />
           <View style={s.toolbar}>
-            <Pressable accessibilityRole="button" onPress={close} style={s.action}><Text style={s.cancel}>İptal</Text></Pressable>
-            <Text style={s.title}>Şehir seç</Text>
-            {clearable && value ? <Pressable accessibilityRole="button" onPress={() => { onChange(""); close() }} style={s.action}><Text style={s.cancel}>Temizle</Text></Pressable> : <View style={s.action} />}
+            <Pressable accessibilityRole="button" onPress={close} style={s.action}><Text style={s.cancel}>{t("İptal")}</Text></Pressable>
+            <Text style={s.title}>{t("Şehir seç")}</Text>
+            {clearable && value ? <Pressable accessibilityRole="button" onPress={() => { onChange(""); close() }} style={s.action}><Text style={s.cancel}>{t("Temizle")}</Text></Pressable> : <View style={s.action} />}
           </View>
-          <TextInput value={query} onChangeText={setQuery} placeholder="Şehir ara" placeholderTextColor={palette.muted} style={s.search} autoCorrect={false} />
+          <TextInput value={query} onChangeText={setQuery} placeholder={t("Şehir ara")} placeholderTextColor={palette.muted} style={s.search} autoCorrect={false} />
           <ScrollView style={s.list} contentContainerStyle={{ paddingBottom: keyboard }} keyboardShouldPersistTaps="handled">
             {cities.map(city => <Pressable key={city} accessibilityRole="button" accessibilityState={{ selected: city === value }} onPress={() => { onChange(city); close() }} style={[s.option, city === value && s.selected]}>
               <Text style={[s.optionText, city === value && s.selectedText]}>{city}</Text>
               {city === value && <Text style={s.selectedText}>✓</Text>}
             </Pressable>)}
-            {!cities.length && <Text style={s.empty}>Eşleşen şehir yok.</Text>}
+            {!cities.length && <Text style={s.empty}>{t("Eşleşen şehir yok.")}</Text>}
           </ScrollView>
         </SafeAreaView>
       </View>

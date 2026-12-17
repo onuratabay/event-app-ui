@@ -17,9 +17,11 @@ import { parseGuestCode } from "../guest/links"
 import { useRouter, type Href } from "expo-router"
 import type { NavigateFn } from "../types"
 import { ui } from "../theme/styles"
+import { useI18n } from "../i18n"
 
 /** An Ewent invite (EWT-… code or its link) opens that event as a guest, without an account. */
 function GuestInviteField() {
+  const { t } = useI18n()
   const guest = useOptionalGuest()
   const router = useRouter()
   const [input, setInput] = useState("")
@@ -27,34 +29,35 @@ function GuestInviteField() {
   const [busy, setBusy] = useState(false)
   const open = async () => {
     const code = parseGuestCode(input)
-    if (!code) { setError("Geçerli bir Ewent davet kodu veya bağlantısı gir.") ; return }
+    if (!code) { setError(t("Geçerli bir Ewent davet kodu veya bağlantısı gir.")) ; return }
     if (!guest || busy) return
     setBusy(true); setError("")
     try { await guest.enter(code); router.replace({ pathname: "/guest-event", params: { code } } as Href) }
-    catch { setError("Davet açılamadı. Tekrar dene.") }
+    catch { setError(t("Davet açılamadı. Tekrar dene.")) }
     finally { setBusy(false) }
   }
   const filled = !!input.trim()
   const [shown, setShown] = useState(false)
   // A secondary path: one quiet button until it is needed, then the code field in its place.
-  if (!shown) return <Touch accessibilityLabel="Ewent davet kodum var" onPress={() => setShown(true)} glass style={styles.inviteToggle}>
-    <Label style={styles.inviteToggleText}>Ewent davet kodum var</Label>
+  if (!shown) return <Touch accessibilityLabel={t("Ewent davet kodum var")} onPress={() => setShown(true)} glass style={styles.inviteToggle}>
+    <Label style={styles.inviteToggleText}>{t("Ewent davet kodum var")}</Label>
   </Touch>
   return <Box>
     <Box style={styles.phoneRow}>
       <Box style={[styles.inputFrame, { flex: 1 }]}>
         <GlassFill radius={16} {...INPUT_FROST} />
-        <Field value={input} onChangeText={text => { setInput(text); setError("") }} placeholder="Etkinlik davet kodunu gir" accessibilityLabel="Ewent davet kodu"
+        <Field value={input} onChangeText={text => { setInput(text); setError("") }} placeholder={t("Etkinlik davet kodunu gir")} accessibilityLabel={t("Ewent davet kodu")}
           autoFocus autoCapitalize="none" autoCorrect={false} returnKeyType="go" onSubmitEditing={() => void open()} style={styles.input} />
       </Box>
-      <Touch accessibilityLabel="Daveti aç" disabled={busy || !filled} disabledOpacity={0.7} onPress={() => void open()} glass
-        style={[styles.inviteButton, filled && styles.inviteButtonOn]}>{busy ? "…" : "Aç"}</Touch>
+      <Touch accessibilityLabel={t("Daveti aç")} disabled={busy || !filled} disabledOpacity={0.7} onPress={() => void open()} glass
+        style={[styles.inviteButton, filled && styles.inviteButtonOn]}>{busy ? "…" : t("Aç")}</Touch>
     </Box>
     {error ? <Label accessibilityRole="alert" style={styles.inviteError}>{error}</Label> : null}
   </Box>
 }
 
 export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
+  const { t } = useI18n()
   const { refreshEvents, setData, whenReady } = useStore()
   const checkingSession = useSignedOutEntry(navigate)
   const entrance = useRef(new Animated.Value(1)).current
@@ -76,8 +79,9 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const submit = async () => {
+    if (busy) return
     if (phoneDigits(phone).length !== 10 || !password) {
-      setErrorMessage("Telefon numaranı ve şifreni gir.")
+      setErrorMessage(t("Telefon numaranı ve şifreni gir."))
       return
     }
     setErrorMessage(null)
@@ -93,7 +97,7 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
       await whenReady(4000)
       navigate("discover", { reset: true })
     } catch (error) {
-      setErrorMessage(getApiErrorMessage(error, "Bilgilerini kontrol edip tekrar dene."))
+      setErrorMessage(getApiErrorMessage(error, t("Bilgilerini kontrol edip tekrar dene.")))
     } finally {
       setBusy(false)
     }
@@ -103,24 +107,24 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
   return (
     <Box style={{ flex: 1, backgroundColor: palette.background }}>
       <AtmoBackground variant="violet" />
-      <TopNavBar navigate={navigate} fallback="welcome" title="Giriş" />
+      <TopNavBar navigate={navigate} fallback="welcome" title={t("Giriş")} />
       {/* The shared Scroll keeps the focused field above the keyboard and links phone → password. */}
       <Scroll style={styles.page} keyboardDismissMode="interactive">
       <Animated.View style={[styles.form, { opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}> 
         <Box style={styles.heading}>
-        <Label style={styles.eyebrow}>TOPLULUĞA GİRİŞ</Label>
-        <Label style={styles.heroTitle}>Tekrar hoş geldin.</Label>
-        <Label style={[[ui.textWhite50, ui.leadingRelaxed]]}>Hesabınla devam et.</Label>
+        <Label style={styles.eyebrow}>{t("TOPLULUĞA GİRİŞ")}</Label>
+        <Label style={styles.heroTitle}>{t("Tekrar hoş geldin.")}</Label>
+        <Label style={[[ui.textWhite50, ui.leadingRelaxed]]}>{t("Hesabınla devam et.")}</Label>
         </Box>
         {errorMessage && (
           <ErrorNotice
-            title="Giriş yapılamadı"
+            title={t("Giriş yapılamadı")}
             message={errorMessage}
             onDismiss={() => setErrorMessage(null)}
             onRetry={submit}
           />
         )}
-        <Label style={styles.fieldLabel}>Telefon</Label>
+        <Label style={styles.fieldLabel}>{t("Telefon")}</Label>
         {/* Two boxes: the fixed country code, then the number. */}
         <Box style={styles.phoneRow}>
           <Box accessibilityLabel="Ülke kodu +90" style={[styles.inputFrame, styles.countryCode]}>
@@ -134,7 +138,7 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
               value={phone}
               onChangeText={value => setPhone(formatLocalPhone(value))}
               placeholder="5XX XXX XX XX"
-              accessibilityLabel="Telefon numarası"
+              accessibilityLabel={t("Telefon numarası")}
               keyboardType="phone-pad"
               textContentType={Platform.OS === "ios" ? "username" : undefined}
               autoComplete={Platform.OS === "android" ? "username" : undefined}
@@ -145,14 +149,14 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
             />
           </Box>
         </Box>
-        <Label style={styles.fieldLabel}>Şifre</Label>
+        <Label style={styles.fieldLabel}>{t("Şifre")}</Label>
         <Box style={styles.passwordWrap}>
           <GlassFill radius={16} {...INPUT_FROST} />
           <Field
             value={password}
             onChangeText={setPassword}
-            placeholder="Şifreni gir"
-            accessibilityLabel="Şifre"
+            placeholder={t("Şifreni gir")}
+            accessibilityLabel={t("Şifre")}
             textContentType={Platform.OS === "ios" ? "password" : undefined}
             autoComplete={Platform.OS === "android" ? "current-password" : undefined}
             importantForAutofill="yes"
@@ -165,14 +169,14 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
             style={[styles.input, styles.passwordInput]}
           />
           <Touch
-            accessibilityLabel={showPassword ? "Şifreyi gizle" : "Şifreyi göster"}
+            accessibilityLabel={showPassword ? t("Şifreyi gizle") : t("Şifreyi göster")}
             onPress={() => setShowPassword(value => !value)}
             style={styles.passwordToggle}
           >
             {showPassword ? <EyeOffIcon style={styles.passwordIcon} /> : <EyeIcon style={styles.passwordIcon} />}
           </Touch>
         </Box>
-        <Touch accessibilityLabel="Şifremi unuttum" onPress={() => navigate("forgot-password")} style={{ alignSelf: "flex-end", minHeight: 40, justifyContent: "center", paddingHorizontal: 8, marginTop: -4 }}><Label style={{ color: "#c7ceff", fontFamily: "Outfit-Medium", fontSize: 14 }}>Şifremi unuttum</Label></Touch>
+        <Touch accessibilityLabel={t("Şifremi unuttum")} onPress={() => navigate("forgot-password")} style={{ alignSelf: "flex-end", minHeight: 40, justifyContent: "center", paddingHorizontal: 8, marginTop: -4 }}><Label style={{ color: "#c7ceff", fontFamily: "Outfit-Medium", fontSize: 14 }}>{t("Şifremi unuttum")}</Label></Touch>
         {/* The sign-in form ends with its action; other ways in follow below "veya". */}
         <Touch
           onPress={submit}
@@ -180,16 +184,16 @@ export default function LoginScreen({ navigate }: { navigate: NavigateFn }) {
           style={[[ui.p4, ui.rounded2xl, ui.textCenter, ui.fontSemibold, { color: palette.text, marginTop: 4, minHeight: 54, justifyContent: "center" }]]}
           gradient={palette.actionGradient}
         >
-          {busy ? "Bağlanıyor..." : "Giriş Yap"}
+          {busy ? t("Bağlanıyor...") : t("Giriş Yap")}
         </Touch>
         <Box style={styles.divider}>
           <Box style={styles.dividerLine} />
-          <Label style={styles.dividerText}>veya</Label>
+          <Label style={styles.dividerText}>{t("veya")}</Label>
           <Box style={styles.dividerLine} />
         </Box>
         <GuestInviteField />
         <Touch onPress={() => navigate("welcome")} style={[[ui.p3, ui.textCenter, ui.textWhite50]]}>
-          Vazgeç
+          {t("Vazgeç")}
         </Touch>
       </Animated.View>
       </Scroll>

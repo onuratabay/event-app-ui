@@ -6,7 +6,8 @@ import { CalendarIcon, MessageIcon, StarIcon } from "../components/Icons";
 import TopNavBar, { NavAction } from "../components/TopNavBar";
 import { StyleSheet } from "react-native";
 import { useEffect, useState } from "react";
-import { logout, updateProfile, setProfilePhoto, getMapInterests, setUserInterests, getUserProfile, getApiErrorMessage, getFriendRelationship, getAttendedEvents, getOrganizedEvents, getProfileStats, getCurrentUser, createReferenceCode, getActiveReferenceCode, type FriendRelationship } from "../api/client";
+import { blockUser, logout, reportUser, updateProfile, setProfilePhoto, getMapInterests, setUserInterests, getUserProfile, getApiErrorMessage, getFriendRelationship, getAttendedEvents, getOrganizedEvents, getProfileStats, getCurrentUser, createReferenceCode, getActiveReferenceCode, type FriendRelationship } from "../api/client";
+import ActionSheet, { REPORT_REASONS } from "../components/ActionSheet";
 import { GeneratedCode } from "../components/GeneratedCode";
 import FriendActions from "../components/FriendActions";
 import ConnectionsSheet from "../components/ConnectionsSheet";
@@ -242,8 +243,12 @@ export default function ProfileScreen({
     try {
       if (key === 'avatar') await setProfilePhoto(value);
       else if (key === 'name') {
-        const parts = value.trim().split(/\s+/); const lastName = parts.pop() || '';
-        await updateProfile({ firstName: parts.join(' '), lastName });
+        const parts = value.trim().split(/\s+/).filter(Boolean);
+        if (parts.length === 1) await updateProfile({ firstName: parts[0] });
+        else if (parts.length > 1) {
+          const lastName = parts.pop() || '';
+          await updateProfile({ firstName: parts.join(' '), lastName });
+        }
       } else await updateProfile({ [key === 'instagram' ? 'instagramUsername' : key]: key === 'instagram' ? value.replace(/^@/, '') : value });
       setStore(p => ({ ...p, user: { ...p.user, [key]: value } }));
     } catch (error) { showAlert('Profil kaydedilemedi', getApiErrorMessage(error)); throw error; }
@@ -251,6 +256,30 @@ export default function ProfileScreen({
   // Interest taps only change a local draft; "Kaydet" sends the whole list once (the server adds and removes).
   const [interestDraft, setInterestDraft] = useState<Set<string> | null>(null);
   const [savingInterests, setSavingInterests] = useState(false);
+  const [reportSheetOpen, setReportSheetOpen] = useState(false);
+  const confirmBlockMember = () => {
+    if (!user.id || isOwn) return;
+    showAlert(
+      `${user.name || "Bu kullanıcı"} engellensin mi?`,
+      "Bu kişinin etkinlikleri ve mesajları artık sana gösterilmez, bağlantınız kaldırılır ve seninle iletişim kuramaz.",
+      [
+        { text: "Vazgeç", style: "cancel" },
+        {
+          text: "Engelle",
+          style: "destructive",
+          onPress: () => {
+            void blockUser(user.id)
+              .then(() => {
+                setStore(p => ({ ...p, events: p.events.filter(e => e.host.id !== user.id) }));
+                showAlert("Kullanıcı engellendi", `${user.name} engellendi.`);
+                navigate("discover", { back: true });
+              })
+              .catch(error => showAlert("Engellenemedi", getApiErrorMessage(error)));
+          },
+        },
+      ],
+    );
+  };
   const shownInterests = interestDraft ?? interests;
   const interestsChanged = !!interestDraft && (interestDraft.size !== interests.size || [...interestDraft].some(name => !interests.has(name)));
   const toggleInterest = (interest: string) => setInterestDraft(previous => {
@@ -290,8 +319,22 @@ export default function ProfileScreen({
           {store.user.role === "admin" && <NavAction label="Admin panelini aç" tone="accent" onPress={() => navigate("admin")}>Admin</NavAction>}
           <NavAction label="Ayarları aç" onPress={() => navigate("settings")}>Ayarlar</NavAction>
           <NavAction label="Çıkış yap" tone="accent" disabled={loggingOut} onPress={() => void signOut()}>{loggingOut ? "Bekle" : "Çıkış yap"}</NavAction>
-        </> : undefined}
+        </> : (user.id ? <>
+          <NavAction label="Kullanıcıyı şikayet et" onPress={() => setReportSheetOpen(true)}>Şikayet</NavAction>
+          <NavAction label="Kullanıcıyı engelle" tone="accent" onPress={confirmBlockMember}>Engelle</NavAction>
+        </> : undefined)}
       />
+
+      {reportSheetOpen && !isOwn && user.id ? <ActionSheet title={`${user.name || "Bu kullanıcıyı"} neden şikayet ediyorsun?`} onClose={() => setReportSheetOpen(false)}
+        options={REPORT_REASONS.map(reason => ({
+          label: reason,
+          danger: true,
+          onPress: () => {
+            void reportUser(user.id, `Profil şikayeti (${reason}) · ${user.name}`)
+              .then(() => showAlert("Şikayetin alındı", "Ekibimiz inceleyecek. Teşekkürler."))
+              .catch(error => showAlert("Şikayet gönderilemedi", getApiErrorMessage(error)));
+          },
+        }))} /> : null}
 
       {eventList ? <EventsSheet title={eventList.kind === "attended" ? "Katıldığım etkinlikler" : "Düzenlediğim etkinlikler"} events={eventList.events} error={eventList.error}
         emptyText={eventList.kind === "attended" ? "Henüz katıldığın ya da düzenleyip başlattığın bir etkinlik yok." : "Henüz düzenleyip başlattığın bir etkinlik yok."}

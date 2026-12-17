@@ -11,9 +11,13 @@ export default function PushOpenHandler() {
   const { data, setData } = useStore()
   const navigate = useNavigate()
   const ready = !!data.user.id && data.user.status === "approved"
+  const readyRef = useRef(ready)
+  readyRef.current = ready
   const pending = useRef<Target | null>(null)
   const pendingChat = useRef<string | null>(null)
-  const open = async ({ eventId, screen }: Target) => {
+
+  const openRef = useRef<(target: Target) => Promise<void>>(async () => {})
+  openRef.current = async ({ eventId, screen }: Target) => {
     // "Etkinlik tamamlandı" opens the rating page instead of the event detail.
     if (screen === "rate-event") { navigate("rate-event", { eventId }); return }
     try {
@@ -22,30 +26,36 @@ export default function PushOpenHandler() {
       navigate(screen, { eventId: event.id })
     } catch { /* The event may be gone; the notification list still has it. */ }
   }
+
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
+
+  // Subscribe once: avoids re-querying getLastNotificationResponseAsync when `ready` flips false -> true.
   useEffect(() => onPushOpened(payload => {
-    // A direct message opens the chat with its sender.
     if (payload.type === "direct_message" && typeof payload.userId === "string") {
       const userId = payload.userId
-      if (ready) navigate("direct-chat", { userId }); else pendingChat.current = userId
+      if (readyRef.current) navigateRef.current("direct-chat", { userId }); else pendingChat.current = userId
       return
     }
     const eventId = typeof payload.eventId === "string" ? payload.eventId : null
     if (!eventId) return
     const target: Target = { eventId, screen: payload.type === "event_rating" ? "rate-event" : payload.type === "message" || payload.type === "announcement" ? "event-room" : "event-detail" }
-    // A push can open the app before the session is loaded; it is opened once the member is in.
-    if (ready) void open(target); else pending.current = target
-  }), [ready])
+    if (readyRef.current) void openRef.current(target); else pending.current = target
+  }), [])
+
   useEffect(() => {
     if (!ready || !pendingChat.current) return
     const userId = pendingChat.current
     pendingChat.current = null
     navigate("direct-chat", { userId })
-  }, [ready])
+  }, [ready, navigate])
+
   useEffect(() => {
     if (!ready || !pending.current) return
     const target = pending.current
     pending.current = null
-    void open(target)
+    void openRef.current(target)
   }, [ready])
+
   return null
 }

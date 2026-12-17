@@ -43,7 +43,9 @@ module.exports = async ({ act, text, storage, tap, audit }) => {
   assert.equal(redirectSystemPath({ path: 'https://ewent.app/e/invalid', initial: true }), '/guest-entry')
   storage.clear(); storage.set('event-app.access-token', 'regular-member-token')
   const press = async (tree, label) => {
-    const node = tree.root.findAllByType('Pressable').filter(node => text(node).includes(label)).sort((a, b) => text(a).length - text(b).length)[0]
+    const node = tree.root.findAllByType('Pressable')
+      .filter(node => node.props.accessibilityLabel === label || text(node).includes(label))
+      .sort((a, b) => text(a).length - text(b).length)[0]
     assert(node, label); await act(async () => { node.props.onPress({ stopPropagation() {} }); await new Promise(resolve => setTimeout(resolve, 20)) })
   }
   let tree
@@ -66,8 +68,12 @@ module.exports = async ({ act, text, storage, tap, audit }) => {
   global.__capturedCard = false
   await act(async () => { tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'Kartı paylaş').props.onPress(); await new Promise(resolve => setTimeout(resolve, 120)) })
   assert(global.__capturedCard, 'The card is captured as an image')
-  assert.equal(global.__lastShare.url, 'file:///tmp/ewent-card.png', 'The image is shared')
-  assert(global.__lastShare.message.includes(`https://ewent.app/e/${code}`) && global.__lastShare.message.includes('24 saat'), 'with the invite link and its validity')
+  if ((process.env.TEST_PLATFORM || 'ios') === 'android') {
+    assert.equal(global.__sharedFile?.uri, 'file:///tmp/ewent-card.png', 'On Android the captured image is shared via expo-sharing')
+  } else {
+    assert.equal(global.__lastShare.url, 'file:///tmp/ewent-card.png', 'The image is shared')
+    assert(global.__lastShare.message.includes(`https://ewent.app/e/${code}`) && global.__lastShare.message.includes('24 saat'), 'with the invite link and its validity')
+  }
   assert(text(tree.toJSON()).includes('tarihine kadar geçerli'), 'The card and the screen show until when the invite works')
   assert.equal(requests.filter(row => row.path.endsWith('/share')).length, 1, 'The card reuses the accepted link')
   await act(async () => tree.unmount())

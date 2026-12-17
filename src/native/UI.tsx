@@ -5,6 +5,7 @@ import { usePreferences } from "./preferences"
 import { notifyWalkthroughScroll, TargetRegistration, WalkthroughScrollContext } from "../walkthrough/targets"
 import { useWalkthroughBlocker } from "../walkthrough/activity"
 import { photoUri } from "../api/client"
+import { translate, translateChildren, useI18n } from "../i18n"
 import * as Haptics from "expo-haptics"
 import { Image } from "expo-image"
 import { LinearGradient, type LinearGradientProps } from "expo-linear-gradient"
@@ -228,6 +229,7 @@ export function Label({
   gradientDirection?: "up" | "down" | "right"
   gradient?: LinearGradientProps["colors"]
 }) {
+  const { lang } = useI18n()
   const inherited = useContext(Typography)
   const flat = StyleSheet.flatten(style) || {}
   const ownTypography = split(style).text
@@ -242,7 +244,8 @@ export function Label({
   const minimumLine = Math.ceil(Number(typography.fontSize ?? 0) * 1.28)
   if (typography.lineHeight !== undefined && Number(typography.lineHeight) < minimumLine) typography.lineHeight = minimumLine
   // Fixed type size keeps every device on the same layout regardless of system font scale.
-  return <Typography.Provider value={typography}><Text allowFontScaling={false} {...props} style={[flat, font(typography)]}>{children}</Text></Typography.Provider>
+  const translatedProps = props.accessibilityLabel ? { ...props, accessibilityLabel: translate(props.accessibilityLabel, undefined, lang) } : props
+  return <Typography.Provider value={typography}><Text allowFontScaling={false} {...translatedProps} style={[flat, font(typography)]}>{translateChildren(children, lang)}</Text></Typography.Provider>
 }
 
 export interface TouchProps extends LayoutProps {
@@ -271,10 +274,16 @@ export function Touch({
   disabledOpacity = 0.35,
   ...props
 }: TouchProps) {
+  const { lang } = useI18n()
   const targetRef = useRef<ViewInstance | null>(null)
   const inherited = useContext(Typography),
     { text, view } = split(style)
   const { values: preferences } = usePreferences()
+  const translatedTouchProps = {
+    ...props,
+    ...(props.accessibilityLabel ? { accessibilityLabel: translate(props.accessibilityLabel, undefined, lang) } : {}),
+    ...(props.accessibilityHint ? { accessibilityHint: translate(props.accessibilityHint, undefined, lang) } : {}),
+  }
   const scale = useRef(new Animated.Value(1)).current
   const animate = (toValue: number) =>
     Animated.spring(scale, {
@@ -296,7 +305,7 @@ export function Touch({
       }}
     >
       <AnimatedPressable
-        {...props}
+        {...translatedTouchProps}
         ref={targetRef}
         collapsable={walkthroughId ? false : props.collapsable}
         accessibilityRole={props.accessibilityRole || "button"}
@@ -633,11 +642,17 @@ export function Field({
   glass: _,
   ...props
 }: FieldProps) {
+  const { lang } = useI18n()
   const inherited = useContext(Typography)
   const reveal = useContext(KeyboardRevealContext)
   const chain = useContext(FieldChainContext)
   const inputRef = useRef<TextInputInstance | null>(null)
   const [open, setOpen] = useState(false)
+  const translatedFieldProps = {
+    ...props,
+    ...(props.placeholder ? { placeholder: translate(props.placeholder, undefined, lang) } : {}),
+    ...(props.accessibilityLabel ? { accessibilityLabel: translate(props.accessibilityLabel, undefined, lang) } : {}),
+  }
   const dateMode = mode === "date" || mode === "time"
   // Every editable field is a stop for "next". Single-line fields also move on with their return key,
   // unless they have their own submit (search, sign in) or return key; multi-line fields keep Enter
@@ -668,7 +683,7 @@ export function Field({
   return (
     <TextInput
       allowFontScaling={false}
-      {...props}
+      {...translatedFieldProps}
       ref={node => { inputRef.current = node; assignRef(ref, node) }}
       onFocus={event => { props.onFocus?.(event); reveal?.(inputRef.current) }}
       returnKeyType={chained ? "next" : props.returnKeyType}

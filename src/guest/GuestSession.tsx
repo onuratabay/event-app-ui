@@ -14,8 +14,12 @@ const resumable = (entry?: Partial<GuestSession>): entry is GuestSession & { ses
   && typeof entry.expiresAt === 'string' && Date.parse(entry.expiresAt) > Date.now()
 const readJoined = async (): Promise<Joined> => {
   const raw = await AsyncStorage.getItem(JOINED_KEY).catch(() => null)
-  const stored = raw ? JSON.parse(raw) as Joined : {}
-  return Object.fromEntries(Object.entries(stored).filter(([code, entry]) => GUEST_CODE.test(code) && resumable(entry)))
+  if (!raw) return {}
+  try {
+    const stored = JSON.parse(raw) as Joined
+    if (!stored || typeof stored !== 'object') return {}
+    return Object.fromEntries(Object.entries(stored).filter(([code, entry]) => GUEST_CODE.test(code) && resumable(entry)))
+  } catch { return {} }
 }
 const Context = createContext<{
   ready: boolean; guest: GuestSession | null;
@@ -125,7 +129,8 @@ export const useOptionalGuest = () => useContext(Context)
 export async function claimSavedGuestParticipation(): Promise<string | null> {
   const raw = await AsyncStorage.getItem(KEY).catch(() => null)
   if (!raw) return null
-  const stored = JSON.parse(raw) as Partial<GuestSession>
+  let stored: Partial<GuestSession>
+  try { stored = JSON.parse(raw) as Partial<GuestSession> } catch { return null }
   if (typeof stored.code !== 'string' || !GUEST_CODE.test(stored.code) || typeof stored.session !== 'string'
     || !stored.expiresAt || Date.parse(stored.expiresAt) <= Date.now()) return null
   const forget = async (code: string) => {

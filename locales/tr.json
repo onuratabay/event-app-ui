@@ -1,0 +1,8 @@
+{
+  "CFBundleDisplayName": "Ewent",
+  "NSUserTrackingUsageDescription": "Ewent, size daha ilgili reklamlar gösterebilmek için takip izni ister. İzin vermezseniz kişiselleştirilmemiş reklamlar gösterilir ve tüm uygulama özellikleri çalışmaya devam eder.",
+  "NSLocationWhenInUseUsageDescription": "Ewent, yakınındaki etkinlikleri haritada göstermek ve etkinlik konumu seçmene yardımcı olmak için konumunu kullanır.",
+  "NSCameraUsageDescription": "Ewent, profil fotoğrafı ve etkinlik kapak görseli çekebilmek için kamerana erişir.",
+  "NSPhotoLibraryUsageDescription": "Ewent, profil fotoğrafı ve etkinlik kapak görseli seçebilmek için fotoğraf galerine erişir.",
+  "NSPhotoLibraryAddUsageDescription": "Ewent, etkinlik paylaşım kartlarını kaydetmek istediğinde fotoğraf galerine kaydeder."
+}

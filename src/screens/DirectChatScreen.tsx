@@ -3,7 +3,7 @@ import { showAlert } from "../components/AppDialog"
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, StyleSheet, View, type ViewInstance } from "react-native";
 import { useKeyboardOverlap } from "../native/useKeyboardOverlap";
-import { deleteDirectMessage, editDirectMessage, reportUser, getApiErrorMessage, getDirectMessages, markDirectRead, openDirectConversation, sendDirectMessage, type DirectConversation, type DirectMessage } from "../api/client";
+import { blockUser, deleteDirectMessage, editDirectMessage, reportUser, getApiErrorMessage, getDirectMessages, markDirectRead, openDirectConversation, sendDirectMessage, type DirectConversation, type DirectMessage } from "../api/client";
 import { useBottomNavInset } from "../components/BottomNav";
 import { AtmoBackground, Avatar } from "../components/GlassUI";
 import ActionSheet, { REPORT_REASONS, type SheetOption } from "../components/ActionSheet";
@@ -16,6 +16,7 @@ import { useScreenActive } from "../native/useScreenActive";
 import { Box, ChatList, Field, Label, Touch } from "../native/UI";
 import { onSocket, socketAction, socketConnected } from "../services/socket";
 import { cachedConversation, cachedMessages, hydrateChatCache, markDirectSynced, noteRead, rememberConversation, rememberMessages } from "../services/chat-cache";
+import { getLocaleTag } from "../i18n";
 import { palette } from "../theme/palette";
 import type { NavigateFn } from "../types";
 
@@ -23,13 +24,13 @@ import type { NavigateFn } from "../types";
 const MAX_MESSAGE_LENGTH = 2000;
 type ChatLine = DirectMessage & { pending?: boolean; failed?: boolean };
 const instant = (iso?: string) => Date.parse(iso || "") || 0;
-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(getLocaleTag(), { hour: "2-digit", minute: "2-digit" });
 const dayKey = (iso: string) => new Date(iso).toDateString();
 function dayLabel(iso: string) {
   const day = new Date(iso); day.setHours(0, 0, 0, 0);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const diff = Math.round((today.getTime() - day.getTime()) / 86400000);
-  return diff === 0 ? "Bugün" : diff === 1 ? "Dün" : day.toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+  return diff === 0 ? "Bugün" : diff === 1 ? "Dün" : day.toLocaleDateString(getLocaleTag(), { day: "numeric", month: "long" });
 }
 
 /**
@@ -217,6 +218,29 @@ export default function DirectChatScreen({ navigate, userId }: { navigate: Navig
         .catch(cause => showAlert("Şikayet gönderilemedi", getApiErrorMessage(cause)));
     } })),
   });
+  const confirmBlock = () => {
+    if (!conversation) return;
+    const name = `${conversation.user.firstName} ${conversation.user.lastName}`.trim() || "Bu kullanıcı";
+    showAlert(
+      `${name} engellensin mi?`,
+      "Bağlantın kaldırılır, sohbet kapanır ve bu kişi seninle artık iletişim kuramaz.",
+      [
+        { text: "Vazgeç", style: "cancel" },
+        {
+          text: "Engelle",
+          style: "destructive",
+          onPress: () => {
+            void blockUser(conversation.user.id)
+              .then(() => {
+                showAlert("Kullanıcı engellendi", `${name} engellendi.`);
+                navigate("rooms", { back: true });
+              })
+              .catch(cause => showAlert("Engellenemedi", getApiErrorMessage(cause)));
+          },
+        },
+      ],
+    );
+  };
   const openActions = (line: ChatLine) => {
     if (line.deleted || line.pending || line.failed) return;
     const mine = line.senderId === meId;
@@ -224,7 +248,10 @@ export default function DirectChatScreen({ navigate, userId }: { navigate: Navig
     if (canReply(line)) options.unshift({ label: "Cevapla", onPress: () => startReply(line) });
     if (mine && canSend) options.push({ label: "Düzenle", onPress: () => { setReplyTo(null); setEditing(line); setInput(line.text); } });
     if (mine) options.push({ label: "Sil", danger: true, onPress: () => removeMessage(line) });
-    else options.push({ label: "Şikayet et", danger: true, onPress: () => report(line) });
+    else {
+      options.push({ label: "Şikayet et", danger: true, onPress: () => report(line) });
+      options.push({ label: "Kullanıcıyı engelle", danger: true, onPress: confirmBlock });
+    }
     setSheet({ title: line.text.slice(0, 80), options });
   };
   const saveEdit = async () => {

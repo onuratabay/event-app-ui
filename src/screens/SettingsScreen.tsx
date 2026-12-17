@@ -8,7 +8,7 @@ import { Box, Field, Label, Scroll, Touch, openExternal, Reveal } from "../nativ
 import { EyeIcon, EyeOffIcon } from "../components/Icons"
 import { DEFAULT_PREFERENCES, usePreferences, type AppPreferences } from "../native/preferences"
 import { useStore } from "../native/Store"
-import { changePassword, deleteAccount, getApiErrorMessage, getLegalConsents, getPreferences, logout, putPreference, setMarketingConsent, type NotificationPreferences } from "../api/client"
+import { changePassword, deleteAccount, getApiErrorMessage, getBlockedUsers, getLegalConsents, getPreferences, logout, putPreference, setMarketingConsent, unblockUser, type BlockedUser, type NotificationPreferences } from "../api/client"
 import { LEGAL_TITLES, useOpenLegal } from "../legal/links"
 import TopNavBar from "../components/TopNavBar"
 import { AtmoBackground } from "../components/GlassUI"
@@ -17,6 +17,8 @@ import { palette } from "../theme/palette"
 import { ui } from "../theme/styles"
 import type { NavigateFn } from "../types"
 import { PASSWORD_ERROR, PASSWORD_RULES, isStrongPassword, passwordRules } from "../content/password"
+import { canShowAdPrivacyOptions, openAdPrivacyOptions } from "../ads/ads"
+import { useI18n, type LanguagePreference } from "../i18n"
 
 const DEFAULT_NOTIFICATIONS: Required<NotificationPreferences> = { invites: true, messages: true, reminders: true }
 
@@ -48,7 +50,8 @@ function Password({ label, value, onChange }: { label: string; value: string; on
 
 export default function SettingsScreen({ navigate }: { navigate: NavigateFn }) {
   const { values, ready, update } = usePreferences()
-  const { data, resetSession } = useStore()
+  const { data, resetSession, refreshEvents } = useStore()
+  const { t, lang, preference, setPreference } = useI18n()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Errors of the password form show inside its panel, not at the top of the page.
@@ -61,10 +64,31 @@ export default function SettingsScreen({ navigate }: { navigate: NavigateFn }) {
   const [repeatPassword, setRepeatPassword] = useState("")
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deletePassword, setDeletePassword] = useState("")
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const openLegal = useOpenLegal()
   const [marketing, setMarketing] = useState(false)
   const [marketingReady, setMarketingReady] = useState(false)
+  const [blocksOpen, setBlocksOpen] = useState(false)
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([])
+  const [blocksLoading, setBlocksLoading] = useState(false)
   useWalkthroughScreenBlocker(busy || passwordOpen || deleteOpen)
+
+  const toggleBlocks = () => {
+    const next = !blocksOpen
+    setBlocksOpen(next)
+    if (next) {
+      setBlocksLoading(true)
+      void getBlockedUsers()
+        .then(res => setBlockedUsers(res.items || []))
+        .catch(() => {})
+        .finally(() => setBlocksLoading(false))
+    }
+  }
+  const removeBlock = (target: BlockedUser) => {
+    void unblockUser(target.id)
+      .then(() => setBlockedUsers(prev => prev.filter(item => item.id !== target.id)))
+      .catch(e => setError(getApiErrorMessage(e, "Engel kaldırılamadı.")))
+  }
 
   useEffect(() => {
     let active = true
@@ -117,108 +141,137 @@ export default function SettingsScreen({ navigate }: { navigate: NavigateFn }) {
   }
   const submitDelete = () => {
     if (busy) return
-    if (!deletePassword) { setError("Hesabını silmek için şifreni gir."); return }
+    if (!deletePassword) { setDeleteError("Hesabını silmek için şifreni gir."); return }
+    setDeleteError(null)
     showAlert("Hesabın kalıcı olarak silinsin mi?", "Profilin, etkinliklerin, katılımların ve mesajların silinir. Bu işlem geri alınamaz.", [
       { text: "Vazgeç", style: "cancel" },
       { text: "Hesabımı sil", style: "destructive", onPress: () => {
-        setBusy(true); setError(null)
+        setBusy(true); setDeleteError(null)
         void deleteAccount(deletePassword)
           .then(() => endSession("welcome"))
           .then(() => showAlert("Hesabın silindi", "Seni tekrar görmek isteriz."))
-          .catch(e => { setError(getApiErrorMessage(e, "Hesap silinemedi.")); setBusy(false) })
+          .catch(e => { setDeleteError(getApiErrorMessage(e, "Hesap silinemedi.")); setBusy(false) })
       } },
     ])
   }
 
   return <Box style={[[ui.fixed, ui.inset0, ui.bg06060e, ui.overflowHidden]]}>
     <AtmoBackground variant="violet" />
-    <TopNavBar navigate={navigate} fallback="profile" backLabel="Geri" title="Ayarlar" />
+    <TopNavBar navigate={navigate} fallback="profile" backLabel={t("Geri")} title={t("Ayarlar")} />
     <Scroll style={s.page}>
       {error && <Label accessibilityRole="alert" style={s.error}>{error}</Label>}
 
 
-      <Section title="Hesap">
-        <Row title="Şifremi değiştir" detail="Mevcut şifreni doğrulayarak yeni bir şifre belirle" open={passwordOpen} onPress={() => { setPasswordOpen(!passwordOpen); setPasswordError(null) }} />
+      <Section title={t("Hesap")}>
+        <Row title={t("Şifremi değiştir")} detail={t("Mevcut şifreni doğrulayarak yeni bir şifre belirle")} open={passwordOpen} onPress={() => { setPasswordOpen(!passwordOpen); setPasswordError(null) }} />
         {passwordOpen && <Reveal><Box style={s.form}>
-          <Password label="Mevcut şifre" value={oldPassword} onChange={value => { setOldPassword(value); setPasswordError(null) }} />
-          <Password label="Yeni şifre" value={newPassword} onChange={value => { setNewPassword(value); setPasswordError(null) }} />
-          <Password label="Yeni şifre tekrar" value={repeatPassword} onChange={value => { setRepeatPassword(value); setPasswordError(null) }} />
+          <Password label={t("Mevcut şifre")} value={oldPassword} onChange={value => { setOldPassword(value); setPasswordError(null) }} />
+          <Password label={t("Yeni şifre")} value={newPassword} onChange={value => { setNewPassword(value); setPasswordError(null) }} />
+          <Password label={t("Yeni şifre tekrar")} value={repeatPassword} onChange={value => { setRepeatPassword(value); setPasswordError(null) }} />
           <Box style={s.rules} accessibilityLiveRegion="polite">
             {PASSWORD_RULES.map(([key, text]) => { const ok = passwordRules(newPassword)[key]; return <Label key={key} style={[s.rule, { color: ok ? palette.success : "#9aa3cf" }]}>{`${ok ? "✓" : "○"} ${text}`}</Label> })}
           </Box>
-          {!!repeatPassword && repeatPassword !== newPassword && <Label accessibilityLiveRegion="polite" style={s.formError}>Şifreler uyuşmuyor</Label>}
+          {!!repeatPassword && repeatPassword !== newPassword && <Label accessibilityLiveRegion="polite" style={s.formError}>{t("Şifreler uyuşmuyor")}</Label>}
           {passwordError && <Label accessibilityRole="alert" style={s.formError}>{passwordError}</Label>}
-          <Touch disabled={busy || !passwordReady} accessibilityState={{ disabled: busy || !passwordReady }} onPress={() => void submitPassword()} style={[s.primary, !passwordReady && s.primaryDisabled]}><Label style={s.primaryLabel}>{busy ? "Kaydediliyor…" : "Şifreyi güncelle"}</Label></Touch>
+          <Touch disabled={busy || !passwordReady} accessibilityState={{ disabled: busy || !passwordReady }} onPress={() => void submitPassword()} style={[s.primary, !passwordReady && s.primaryDisabled]}><Label style={s.primaryLabel}>{busy ? t("Kaydediliyor…") : t("Şifreyi güncelle")}</Label></Touch>
         </Box></Reveal>}
       </Section>
 
-      <Box walkthroughId="settings-notifications"><Section title="Bildirimler">
-        <Toggle title="Etkinlik davetleri" detail="Biri seni bir etkinliğe davet ettiğinde" value={notifications.invites} disabled={!notificationsReady} onChange={v => void saveNotification("invites", v)} />
-        <Toggle title="Yeni mesajlar" detail="Etkinlik odalarındaki ve bire bir sohbetlerdeki mesajlar" value={notifications.messages} disabled={!notificationsReady} onChange={v => void saveNotification("messages", v)} />
-        <Toggle title="Etkinlik hatırlatmaları" detail="Katılacağın etkinlik yaklaştığında" value={notifications.reminders} disabled={!notificationsReady} onChange={v => void saveNotification("reminders", v)} />
-        <Row title="Telefon bildirim izinleri" detail="Sistem bildirim iznini telefon ayarlarından yönet" onPress={openSystemSettings} />
+      <Box walkthroughId="settings-notifications"><Section title={t("Bildirimler")}>
+        <Toggle title={t("Etkinlik davetleri")} detail={t("Biri seni bir etkinliğe davet ettiğinde")} value={notifications.invites} disabled={!notificationsReady} onChange={v => void saveNotification("invites", v)} />
+        <Toggle title={t("Yeni mesajlar")} detail={t("Etkinlik odalarındaki ve bire bir sohbetlerdeki mesajlar")} value={notifications.messages} disabled={!notificationsReady} onChange={v => void saveNotification("messages", v)} />
+        <Toggle title={t("Etkinlik hatırlatmaları")} detail={t("Katılacağın etkinlik yaklaştığında")} value={notifications.reminders} disabled={!notificationsReady} onChange={v => void saveNotification("reminders", v)} />
+        <Row title={t("Telefon bildirim izinleri")} detail={t("Sistem bildirim iznini telefon ayarlarından yönet")} onPress={openSystemSettings} />
       </Section>
 
       </Box>
-      <Section title="Görünüm ve etkileşim">
-        <Toggle title="Dokunsal geri bildirim" detail="Butonlara dokunduğunda hafif titreşim" value={values.haptics} disabled={!ready} onChange={v => void savePreference({ haptics: v })} />
+      <Section title={t("Görünüm ve etkileşim")}>
+        <Toggle title={t("Dokunsal geri bildirim")} detail={t("Butonlara dokunduğunda hafif titreşim")} value={values.haptics} disabled={!ready} onChange={v => void savePreference({ haptics: v })} />
         <Box style={[s.row, s.stepsRow]}>
-          <Box style={s.copy}><Label style={s.title}>Arka plan objelerini azalt</Label><Label style={s.detail}>Arka plandaki şekiller ve ışıltı kademe kademe soluklaşır, yazılar daha kolay okunur</Label></Box>
+          <Box style={s.copy}><Label style={s.title}>{t("Arka plan objelerini azalt")}</Label><Label style={s.detail}>{t("Arka plandaki şekiller ve ışıltı kademe kademe soluklaşır, yazılar daha kolay okunur")}</Label></Box>
           <Box accessibilityRole="radiogroup" style={s.steps}>
             {[0, 1, 2, 3, 4, 5].map(level => {
               const selected = values.backgroundDim === level
               return <Touch key={level} accessibilityRole="radio" accessibilityState={{ selected, disabled: !ready }} accessibilityLabel={level ? `Arka plan azaltma ${level}. kademe` : "Arka plan azaltma kapalı"}
                 disabled={!ready} onPress={() => void savePreference({ backgroundDim: level })} style={[s.step, selected && s.stepSelected]}>
-                <Label style={[s.stepLabel, selected && s.stepLabelSelected]}>{level ? String(level) : "Kapalı"}</Label>
+                <Label style={[s.stepLabel, selected && s.stepLabelSelected]}>{level ? String(level) : t("Kapalı")}</Label>
               </Touch>
             })}
           </Box>
         </Box>
-        <Toggle title="Saydamlığı azalt" detail="Cam ve bulanıklık efektleri yerine düz zeminler kullan" value={values.reduceTransparency} disabled={!ready} onChange={v => void savePreference({ reduceTransparency: v })} />
-        <Row title="Tema" detail="Gece mavisi · Bu sürümde koyu tema kullanılıyor" />
-        <Row title="Dil" detail="Türkçe · Diğer diller henüz desteklenmiyor" />
-        <Row title="Metin boyutu" detail="Bu sürümde yazı boyutu sabittir." />
+        <Toggle title={t("Saydamlığı azalt")} detail={t("Cam ve bulanıklık efektleri yerine düz zeminler kullan")} value={values.reduceTransparency} disabled={!ready} onChange={v => void savePreference({ reduceTransparency: v })} />
+        <Row title={t("Tema")} detail={t("Gece mavisi · Bu sürümde koyu tema kullanılıyor")} />
+        <Box style={[s.row, s.stepsRow]}>
+          <Box style={s.copy}>
+            <Label style={s.title}>{t("Dil")}</Label>
+            <Label style={s.detail}>{t("Telefonunun diline göre otomatik seçilir. Değişiklik anında uygulanır.")}</Label>
+          </Box>
+          <Box accessibilityRole="radiogroup" style={s.steps}>
+            {([["auto", t("Otomatik")], ["tr", "Türkçe"], ["en", "English"]] as [LanguagePreference, string][]).map(([opt, label]) => {
+              const selected = preference === opt
+              return <Touch key={opt} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={`${t("Dil")}: ${label}`}
+                onPress={() => { void setPreference(opt).then(() => { void refreshEvents().catch(() => {}) }) }}
+                style={[s.step, selected && s.stepSelected]}>
+                <Label style={[s.stepLabel, selected && s.stepLabelSelected]}>{opt === "auto" ? `${label} (${lang.toUpperCase()})` : label}</Label>
+              </Touch>
+            })}
+          </Box>
+        </Box>
+        <Row title={t("Metin boyutu")} detail={t("Bu sürümde yazı boyutu sabittir.")} />
       </Section>
 
-      <Box walkthroughId="settings-privacy"><Section title="Gizlilik ve izinler">
-        <Toggle title="Kampanya ve duyurular" detail="E-posta ve SMS ile ticari ileti izni · İstediğin zaman geri çekebilirsin" value={marketing} disabled={!marketingReady} onChange={v => void saveMarketing(v)} />
-        <Row title="Konum erişimi" detail="Yakındaki etkinlikler ve harita için" onPress={openSystemSettings} />
-        <Row title="Kamera ve fotoğraflar" detail="Profil ve etkinlik görselleri için" onPress={openSystemSettings} />
-        <Row title="Kişiler" detail="Referans seçimi için rehber erişimi" onPress={openSystemSettings} />
+      <Box walkthroughId="settings-privacy"><Section title={t("Gizlilik ve izinler")}>
+        <Toggle title={t("Kampanya ve duyurular")} detail={t("E-posta ve SMS ile ticari ileti izni · İstediğin zaman geri çekebilirsin")} value={marketing} disabled={!marketingReady} onChange={v => void saveMarketing(v)} />
+        <Row title={t("Konum erişimi")} detail={t("Yakındaki etkinlikler ve harita için")} onPress={openSystemSettings} />
+        <Row title={t("Kamera ve fotoğraflar")} detail={t("Profil ve etkinlik görselleri için")} onPress={openSystemSettings} />
+        <Row title={t("Kişiler")} detail={t("Referans seçimi için rehber erişimi")} onPress={openSystemSettings} />
+        <Row title={t("Engellenen kullanıcılar")} detail={t("Engellediğin hesapları görüntüle ve engeli kaldır")} open={blocksOpen} onPress={toggleBlocks} />
+        {blocksOpen && <Reveal><Box style={s.form}>
+          {blocksLoading ? <Label style={s.detail}>{t("Yükleniyor…")}</Label>
+            : blockedUsers.length === 0 ? <Label style={s.detail}>{t("Engellenmiş kullanıcı yok.")}</Label>
+            : blockedUsers.map(item => <Box key={item.id} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <Label style={[s.title, { flex: 1 }]}>{`${item.firstName} ${item.lastName}`.trim()}</Label>
+                <Touch onPress={() => removeBlock(item)} style={[s.step, { flex: 0, paddingHorizontal: 12 }]}>
+                  <Label style={s.stepLabelSelected}>{t("Engeli kaldır")}</Label>
+                </Touch>
+              </Box>)}
+        </Box></Reveal>}
+        {canShowAdPrivacyOptions() && <Row title={t("Reklam gizliliği tercihleri")} detail={t("Bölgesel reklam onay tercihlerini güncelle")} onPress={() => { void openAdPrivacyOptions() }} />}
       </Section>
 
       </Box>
-      <Section title="Sözleşmeler ve politikalar">
-        <Row title={LEGAL_TITLES.terms} detail="Üyelik, etkinlikler ve sorumluluklar" onPress={() => openLegal("terms")} />
-        <Row title={LEGAL_TITLES.community} detail="Üyelik onayı, etkinlik oluşturma ve davranış kuralları" onPress={() => openLegal("community")} />
-        <Row title={LEGAL_TITLES.privacy} detail="Hangi verileri neden işlediğimiz ve kimin gördüğü" onPress={() => openLegal("privacy")} />
-        <Row title={LEGAL_TITLES.kvkk} detail="Kişisel verilerin korunması ve başvuru hakların" onPress={() => openLegal("kvkk")} />
-        <Row title={LEGAL_TITLES.marketing} detail="Kampanya ve duyuru izninin metni" onPress={() => openLegal("marketing")} />
+      <Section title={t("Sözleşmeler ve politikalar")}>
+        <Row title={t(LEGAL_TITLES.terms)} detail={t("Üyelik, etkinlikler ve sorumluluklar")} onPress={() => openLegal("terms")} />
+        <Row title={t(LEGAL_TITLES.community)} detail={t("Üyelik onayı, etkinlik oluşturma ve davranış kuralları")} onPress={() => openLegal("community")} />
+        <Row title={t(LEGAL_TITLES.privacy)} detail={t("Hangi verileri neden işlediğimiz ve kimin gördüğü")} onPress={() => openLegal("privacy")} />
+        <Row title={t(LEGAL_TITLES.kvkk)} detail={t("Kişisel verilerin korunması ve başvuru hakların")} onPress={() => openLegal("kvkk")} />
+        <Row title={t(LEGAL_TITLES.marketing)} detail={t("Kampanya ve duyuru izninin metni")} onPress={() => openLegal("marketing")} />
       </Section>
 
       {/* Hidden while the walkthrough is switched off (walkthroughFlags). */}
-      {walkthroughFlags.enabled && <Box walkthroughId="settings-guide"><Section title="Uygulama Rehberi">
-        <Row title="Uygulama Rehberi" detail="Her ekranı kendi hızında keşfet; istediğin rehberi yeniden aç" onPress={() => navigate("app-guide")} />
+      {walkthroughFlags.enabled && <Box walkthroughId="settings-guide"><Section title={t("Uygulama Rehberi")}>
+        <Row title={t("Uygulama Rehberi")} detail={t("Her ekranı kendi hızında keşfet; istediğin rehberi yeniden aç")} onPress={() => navigate("app-guide")} />
       </Section></Box>}
 
-      <Section title="Yardım ve hakkında">
-        <Row title="Web sitesi" detail={BRAND_SITE} onPress={() => void openExternal(BRAND_URL)} />
-        <Row title="Uygulama sürümü" detail={`${BRAND_NAME} · ${Constants.expoConfig?.version || "1.0.0"}`} />
+      <Section title={t("Yardım ve hakkında")}>
+        <Row title={t("Web sitesi")} detail={BRAND_SITE} onPress={() => void openExternal(BRAND_URL)} />
+        <Row title={t("Uygulama sürümü")} detail={`${BRAND_NAME} · ${Constants.expoConfig?.version || "1.0.0"}`} />
       </Section>
 
-      <Section title="Oturum">
-        <Row title="Cihaz tercihlerini sıfırla" detail="Titreşimi açar, saydamlığı azalt seçeneğini kapatır" onPress={() => {
+      <Section title={t("Oturum")}>
+        <Row title={t("Cihaz tercihlerini sıfırla")} detail={t("Titreşimi açar, saydamlığı azalt seçeneğini kapatır")} onPress={() => {
           if (!ready) return
-          showAlert("Tercihler sıfırlansın mı?", "Hesabın, fotoğrafların ve etkinliklerin silinmez.", [{ text: "Vazgeç", style: "cancel" }, { text: "Sıfırla", onPress: () => void savePreference(DEFAULT_PREFERENCES) }])
+          showAlert(t("Tercihler sıfırlansın mı?"), t("Hesabın, fotoğrafların ve etkinliklerin silinmez."), [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Sıfırla"), onPress: () => void savePreference(DEFAULT_PREFERENCES) }])
         }} />
       </Section>
 
-      <Section title="Hesabı sil">
-        <Row title="Hesabımı sil" detail="Hesabını ve ilişkili tüm verilerini kalıcı olarak kaldır" danger open={deleteOpen} onPress={() => { setDeleteOpen(!deleteOpen); setError(null) }} />
+      <Section title={t("Hesabı sil")}>
+        <Row title={t("Hesabımı sil")} detail={t("Hesabını ve ilişkili tüm verilerini kalıcı olarak kaldır")} danger open={deleteOpen} onPress={() => { setDeleteOpen(!deleteOpen); setDeleteError(null) }} />
         {deleteOpen && <Reveal><Box style={s.form}>
-          <Label style={s.detail}>Profilin, oluşturduğun etkinlikler, katılımların ve mesajların silinir. Bu işlem geri alınamaz.</Label>
-          <Password label="Şifreni gir" value={deletePassword} onChange={setDeletePassword} />
-          <Touch disabled={busy} onPress={submitDelete} style={s.destructive}><Label style={s.destructiveLabel}>{busy ? "Siliniyor…" : "Hesabımı kalıcı olarak sil"}</Label></Touch>
+          <Label style={s.detail}>{t("Profilin, oluşturduğun etkinlikler, katılımların ve mesajların silinir. Bu işlem geri alınamaz.")}</Label>
+          <Password label={t("Şifreni gir")} value={deletePassword} onChange={value => { setDeletePassword(value); setDeleteError(null) }} />
+          {deleteError && <Label accessibilityRole="alert" style={s.formError}>{deleteError}</Label>}
+          <Touch disabled={busy} onPress={submitDelete} style={s.destructive}><Label style={s.destructiveLabel}>{busy ? t("Siliniyor…") : t("Hesabımı kalıcı olarak sil")}</Label></Touch>
         </Box></Reveal>}
       </Section>
     </Scroll>

@@ -7,6 +7,7 @@ import { CalendarIcon, PlusIcon } from "../components/Icons"
 import TopNavBar from "../components/TopNavBar"
 import { Box, Label, Touch } from "../native/UI"
 import { palette } from "../theme/palette"
+import { useI18n } from "../i18n"
 import type { NavigateFn } from "../types"
 
 /**
@@ -16,6 +17,7 @@ import type { NavigateFn } from "../types"
  * arriving), so the choice reads without the walkthrough.
  */
 export default function StartScreen({ navigate }: { navigate: NavigateFn }) {
+  const { t, lang } = useI18n()
   const inset = useBottomNavInset()
   const reduceMotion = useReduceMotion()
   const enter = useRef(new Animated.Value(0)).current
@@ -30,19 +32,19 @@ export default function StartScreen({ navigate }: { navigate: NavigateFn }) {
   })
   return <Box style={s.screen}>
     <AtmoBackground />
-    <TopNavBar navigate={navigate} fallback="discover" title="Oluştur" subtitle="Yeni bir plan başlat" />
+    <TopNavBar navigate={navigate} fallback="discover" title={t("Oluştur")} subtitle={t("Yeni bir plan başlat")} />
     <View style={[s.content, { paddingBottom: inset + 12 }]}>
       <Animated.View style={rise(0)}>
-        <Label style={s.heading}>Ne yapmak istersin?</Label>
-        <Label style={s.subheading}>Planı sen kur ya da boş zamanını paylaş, plan sana gelsin.</Label>
+        <Label style={s.heading}>{t("Ne yapmak istersin?")}</Label>
+        <Label style={s.subheading}>{t("Planı sen kur ya da boş zamanını paylaş, plan sana gelsin.")}</Label>
       </Animated.View>
       <Animated.View style={[s.slot, rise(0.1)]}>
         <ChoiceCard
           glow="rgba(105,120,255,.30)"
-          tag="Sen organize et"
-          title="Etkinlik oluştur"
-          body="Aktiviteyi, zamanı ve yeri seç; katılmak isteyenler sana gelsin."
-          cta="Plan kur"
+          tag={t("Sen organize et")}
+          title={t("Etkinlik oluştur")}
+          body={t("Aktiviteyi, zamanı ve yeri seç; katılmak isteyenler sana gelsin.")}
+          cta={t("Plan kur")}
           art={<HostArt />}
           onPress={() => navigate("create-event")}
         />
@@ -50,11 +52,11 @@ export default function StartScreen({ navigate }: { navigate: NavigateFn }) {
       <Animated.View style={[s.slot, rise(0.22)]}>
         <ChoiceCard
           glow="rgba(146,125,255,.28)"
-          tag="Sen davet al"
-          title="Müsaitliğimi paylaş"
-          body="Boş olduğun gün ve saatleri işaretle; uygun etkinliklerin organizatörleri seni davet etsin."
-          cta="Zamanımı işaretle"
-          art={<AvailabilityArt />}
+          tag={t("Sen davet al")}
+          title={t("Müsaitliğimi paylaş")}
+          body={t("Boş olduğun gün ve saatleri işaretle; uygun etkinliklerin organizatörleri seni davet etsin.")}
+          cta={t("Zamanımı işaretle")}
+          art={<AvailabilityArt lang={lang} t={t} />}
           onPress={() => navigate("availability")}
         />
       </Animated.View>
@@ -92,18 +94,18 @@ function HostArt() {
 }
 
 /** A week with free days marked and an invitation arriving for one of them. */
-function AvailabilityArt() {
-  const days = ["P", "S", "Ç", "P", "C", "C", "P"]
+function AvailabilityArt({ lang, t }: { lang: "tr" | "en"; t: (s: string) => string }) {
+  const days = lang === "en" ? ["M", "T", "W", "T", "F", "S", "S"] : ["P", "S", "Ç", "P", "C", "C", "P"]
   const free = new Set([2, 5, 6])
   return <View style={s.artBox}>
     <View style={s.glow} />
     <View style={s.week}>
-      <View style={s.weekHead}><CalendarIcon size={12} strokeWidth={2} style={{ color: palette.accent }} /><Label style={s.weekTitle}>Bu hafta</Label></View>
+      <View style={s.weekHead}><CalendarIcon size={12} strokeWidth={2} style={{ color: palette.accent }} /><Label style={s.weekTitle}>{t("Bu hafta")}</Label></View>
       <View style={s.days}>
         {days.map((d, i) => <View key={i} style={[s.day, free.has(i) && s.dayFree]}><Label style={[s.dayLabel, free.has(i) && s.dayLabelFree]}>{d}</Label></View>)}
       </View>
     </View>
-    <View style={s.invite}><Label style={s.inviteLabel}>✉︎ Davet geldi</Label></View>
+    <View style={s.invite}><Label style={s.inviteLabel}>{`✉︎ ${t("Davet geldi")}`}</Label></View>
   </View>
 }
 

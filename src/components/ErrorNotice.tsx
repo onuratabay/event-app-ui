@@ -2,6 +2,7 @@ import { CloseIcon } from "./Icons"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { useI18n } from "../i18n"
 
 type Notice = {
   title?: string
@@ -16,6 +17,7 @@ const NoticeContext = createContext<{
 } | null>(null)
 
 export function ErrorNoticeProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
   const [notice, setNotice] = useState<ActiveNotice | null>(null)
   const insets = useSafeAreaInsets()
   const show = useCallback((next: ActiveNotice) => setNotice(next), [])
@@ -36,14 +38,14 @@ export function ErrorNoticeProvider({ children }: { children: ReactNode }) {
         <View style={styles.card} accessibilityRole="alert">
           <Text allowFontScaling={false}style={styles.icon}>!</Text>
           <View style={styles.content}>
-            <Text allowFontScaling={false}style={styles.title} numberOfLines={1}>{notice.title}</Text>
-            <Text allowFontScaling={false}style={styles.message} numberOfLines={2}>{notice.message}</Text>
+            <Text allowFontScaling={false}style={styles.title} numberOfLines={1}>{notice.title ? t(notice.title) : ""}</Text>
+            <Text allowFontScaling={false}style={styles.message} numberOfLines={2}>{t(notice.message)}</Text>
             {notice.onRetry && <Pressable accessibilityRole="button" onPress={() => {
               hide(notice.id)
               notice.onRetry?.()
-            }} style={styles.retry}><Text allowFontScaling={false}style={styles.retryText}>Tekrar dene</Text></Pressable>}
+            }} style={styles.retry}><Text allowFontScaling={false}style={styles.retryText}>{t("Tekrar dene")}</Text></Pressable>}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Bildirimi kapat" onPress={() => {
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Bildirimi kapat")} onPress={() => {
             hide(notice.id)
             notice.onDismiss?.()
           }} style={styles.close}><CloseIcon size={18} style={{ color: "#f39baf" }} /></Pressable>

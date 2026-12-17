@@ -7,6 +7,7 @@ import { BrandMark } from "./Brand"
 import { useReduceMotion } from "./GlassUI"
 import { useStore } from "../native/Store"
 import { Box, Label, Picture, Touch } from "../native/UI"
+import { useI18n } from "../i18n"
 import type { NavigateFn, Screen } from "../types"
 import { MessageIcon, LocationIcon, CompassIcon, PersonIcon } from "./Icons"
 const nav: [Screen, string][] = [
@@ -56,6 +57,7 @@ export default function BottomNav({
   navigate: NavigateFn
 }) {
   const { data } = useStore()
+  const { t } = useI18n()
   const ME = data.user
   const reduceMotion = useReduceMotion()
   const safeBottom = useSafeAreaInsets().bottom
@@ -75,7 +77,7 @@ export default function BottomNav({
         {nav.map(([screen, label]) => (
           <Touch
             key={screen}
-            accessibilityLabel={label}
+            accessibilityLabel={t(label)}
             accessibilityState={{ selected: active === screen }}
             onPress={() => { if (screen === "start") spinMark(); navigate(screen) }}
             style={[
@@ -119,7 +121,7 @@ export default function BottomNav({
                 numberOfLines={1}
                 style={[s.label, { color: active === screen ? "#c7ceff" : palette.muted }]}
               >
-                {label}
+                {t(label)}
               </Label>
             )}
           </Touch>

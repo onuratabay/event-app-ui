@@ -30,6 +30,9 @@ import PushOpenHandler from "../src/components/PushOpenHandler"
 import HardwareBack from "../src/components/HardwareBack"
 import HistoryLimit from "../src/components/HistoryLimit"
 import UpdateRequired from "../src/components/UpdateRequired"
+import AppErrorBoundary from "../src/components/AppErrorBoundary"
+import AdConsentBootstrap from "../src/ads/AdConsentBootstrap"
+import { I18nProvider } from "../src/i18n"
 import { WalkthroughProvider } from "../src/walkthrough/WalkthroughProvider"
 void SplashScreen.preventAutoHideAsync().catch(() => {})
 const navigationTheme = {
@@ -68,6 +71,8 @@ export default function RootLayout() {
       </View>
     )
   return (
+    <I18nProvider>
+    <AppErrorBoundary>
     <ThemeProvider value={navigationTheme}>
     <SafeAreaProvider>
       <PreferencesProvider>
@@ -104,6 +109,7 @@ export default function RootLayout() {
               <PushOpenHandler />
               <HardwareBack />
               <HistoryLimit />
+              <AdConsentBootstrap />
               {/* Forced update: covers everything when this build is below the server's minimum version. */}
               <UpdateRequired />
             </WalkthroughProvider></GuestRouteBoundary></StoreProvider></GuestProvider></BlurSurface>
@@ -114,6 +120,8 @@ export default function RootLayout() {
       </PreferencesProvider>
     </SafeAreaProvider>
     </ThemeProvider>
+    </AppErrorBoundary>
+    </I18nProvider>
   )
 }
 const s = StyleSheet.create({ root: { flex: 1, backgroundColor: palette.background } })

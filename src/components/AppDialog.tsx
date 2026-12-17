@@ -3,6 +3,7 @@ import { Alert, Modal, Pressable, StyleSheet, View, type AlertButton, type Alert
 import { GlassFill } from "./GlassFill"
 import { Label, Touch } from "../native/UI"
 import { palette } from "../theme/palette"
+import { t } from "../i18n"
 
 /**
  * The app's own alert, called exactly like `Alert.alert(title, message, buttons)`: a frosted glass card on the
@@ -14,8 +15,11 @@ type Dialog = { id: number; title: string; message?: string; buttons: AlertButto
 let push: ((dialog: Dialog) => void) | null = null
 let nextId = 1
 export function showAlert(title: string, message?: string, buttons?: AlertButton[], options?: AlertOptions) {
-  if (!push) { Alert.alert(title, message, buttons, options); return }
-  push({ id: nextId++, title, message, buttons: buttons?.length ? buttons : [{ text: "Tamam" }], onDismiss: options?.onDismiss })
+  const trTitle = t(title)
+  const trMessage = message ? t(message) : undefined
+  const trButtons = buttons?.length ? buttons.map(b => ({ ...b, text: b.text ? t(b.text) : t("Tamam") })) : [{ text: t("Tamam") }]
+  if (!push) { Alert.alert(trTitle, trMessage, trButtons, options); return }
+  push({ id: nextId++, title: trTitle, message: trMessage, buttons: trButtons, onDismiss: options?.onDismiss })
 }
 
 export default function AppDialogHost() {

@@ -17,6 +17,7 @@ let watchTimer: ReturnType<typeof setTimeout> | undefined
 let connectedBefore = false
 let unwatchTimer: ReturnType<typeof setTimeout> | undefined
 const pendingUnwatch = new Set<string>()
+const joinTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const debug = (tag: string, value: string) => { if (__DEV__) console.debug(tag, value) }
 function dispatch(name: string, payload: unknown) { listeners.get(name)?.forEach(fn => fn(payload)) }
 export function onSocket(name: string, listener: Listener) {
@@ -31,7 +32,11 @@ export function startSocket(userId: string) {
   const version = generation
   // No attempt limit: after a backend restart or a network gap the chat must come back on its own.
   const current = socket = io(API_URL, { autoConnect: false, transports: ['websocket'], reconnectionDelay: 1500, reconnectionDelayMax: 15000,
-    auth: callback => { void getSocketToken().then(token => { if (version === generation) callback({ token }) }).catch(() => {}) },
+    auth: callback => {
+      void getSocketToken()
+        .then(token => { if (version === generation) callback({ token }) })
+        .catch(() => { if (version === generation) callback({ token: null }) })
+    },
   })
   // The server drops the socket when the access token expires. Renewal used to stop after one try, so a single
   // failed refresh (a network blip) left the chat without live messages until the app restarted. It now keeps
@@ -79,7 +84,11 @@ export function startSocket(userId: string) {
   current.on('auth:expired', () => { current.disconnect(); void renew() })
   current.on('connect_error', error => { if (error.message === 'UNAUTHORIZED') void renew() })
   current.onAny((name, payload) => { if (version !== generation) return; debug('[SOCKET EVENT RECEIVED]', name); dispatch(name, payload) })
-  background = AppState.addEventListener('change', state => { if (state === 'active') current.connect(); else current.disconnect() })
+  background = AppState.addEventListener('change', state => {
+    if (state === 'active') current.connect()
+    // Only disconnect on true backgrounding; iOS 'inactive' fires during system permission prompts (ATT, camera, location).
+    else if (state === 'background') current.disconnect()
+  })
   if (AppState.currentState === 'active') current.connect()
 }
 export function stopSocket() {
@@ -87,17 +96,25 @@ export function stopSocket() {
   socket?.removeAllListeners(); socket?.offAny(); socket?.disconnect(); socket = undefined
   clearTimeout(unwatchTimer); pendingUnwatch.clear()
   clearTimeout(watchTimer); watchTimer = undefined; renewalAttempts = 0; clearTimeout(renewTimer)
+  for (const timer of joinTimers.values()) clearTimeout(timer)
+  joinTimers.clear()
   // Rooms and watches belong to the mounted screens, which release them on unmount. Clearing them here
   // dropped a room opened before the socket started, so that chat never joined and got no live messages.
   connectedBefore = false; refreshing = false
 }
 // A failed join (room check, rate limit, timeout) used to be dropped silently, leaving the chat without
 // live messages. It is retried while the room is still retained and the socket is connected.
-function joinRoom(eventId: string, attempt = 0) {
-  if (!rooms.has(eventId) || !socket?.connected) return
+function joinRoom(eventId: string, attempt = 0, expectedVersion = generation) {
+  if (expectedVersion !== generation || !rooms.has(eventId) || !socket?.connected) return
+  clearTimeout(joinTimers.get(eventId))
+  joinTimers.delete(eventId)
   socketAction('event:join', { eventId }).then(() => debug('[SOCKET JOINED]', eventId)).catch(error => {
     debug('[SOCKET JOIN FAILED]', `${eventId} ${error instanceof Error ? error.message : ''}`)
-    if (attempt < 5) setTimeout(() => joinRoom(eventId, attempt + 1), Math.min(1000 * 2 ** attempt, 10000))
+    if (expectedVersion !== generation || !rooms.has(eventId)) return
+    if (attempt < 5) {
+      const timer = setTimeout(() => { joinTimers.delete(eventId); joinRoom(eventId, attempt + 1, expectedVersion) }, Math.min(1000 * 2 ** attempt, 10000))
+      joinTimers.set(eventId, timer)
+    }
   })
 }
 export function retainEvent(eventId: string) {

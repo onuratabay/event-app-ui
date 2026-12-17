@@ -8,6 +8,7 @@ import LoadingSpinner from "../components/LoadingSpinner"
 import { LEGAL_TITLES } from "../legal/links"
 import { KVKK_COLUMNS, parseKvkkTable } from "../legal/table"
 import { Box, Label, Scroll, Touch } from "../native/UI"
+import { getLocaleTag } from "../i18n"
 import { palette } from "../theme/palette"
 import type { NavigateFn } from "../types"
 
@@ -64,7 +65,7 @@ export default function LegalScreen({ navigate, type }: { navigate: NavigateFn; 
   }, [type, attempt])
   // Legal pages open above sign-up and settings; going back must keep that page as it was.
   const back = () => { if (router.canGoBack()) router.back(); else navigate("welcome", { reset: true }) }
-  const updated = doc ? new Date(doc.publishedAt).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" }) : ""
+  const updated = doc ? new Date(doc.publishedAt).toLocaleDateString(getLocaleTag(), { day: "numeric", month: "long", year: "numeric" }) : ""
   return <Box style={s.screen}>
     <AtmoBackground variant="violet" />
     <TopNavBar navigate={navigate} fallback="welcome" onBack={back} backLabel="Geri" title={doc?.title || LEGAL_TITLES[type]} />

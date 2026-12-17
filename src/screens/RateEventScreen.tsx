@@ -7,6 +7,7 @@ import { AtmoBackground, Avatar } from "../components/GlassUI";
 import { CheckIcon, StarIcon } from "../components/Icons";
 import TopNavBar from "../components/TopNavBar";
 import { Box, Label, Scroll, Touch } from "../native/UI";
+import { getLocaleTag } from "../i18n";
 import { palette } from "../theme/palette";
 import type { NavigateFn } from "../types";
 
@@ -70,7 +71,7 @@ export default function RateEventScreen({ navigate, eventId }: { navigate: Navig
     } catch (cause) { setSendError(getApiErrorMessage(cause, "Puanlama gönderilemedi.")); }
     finally { setSending(false); }
   };
-  const subtitle = form ? `${form.event.title} · ${new Date(`${form.event.date}T00:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })}` : undefined;
+  const subtitle = form ? `${form.event.title} · ${new Date(`${form.event.date}T00:00:00`).toLocaleDateString(getLocaleTag(), { day: "numeric", month: "long" })}` : undefined;
   return <Box style={s.root}>
     <AtmoBackground />
     <TopNavBar navigate={navigate} fallback="notifications" title="Puanlama" subtitle={subtitle} />

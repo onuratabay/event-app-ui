@@ -57,14 +57,31 @@ export async function registerForPush(ask: boolean): Promise<PushState> {
  * Calls `handler` with the data of a push the user tapped (also the one that opened the app).
  * Returns an unsubscribe; does nothing where push is unavailable.
  */
+const handledPushIds = new Set<string>()
 export function onPushOpened(handler: (data: Record<string, unknown>) => void): () => void {
   const Notifications = notificationsModule()
   if (!Notifications) return () => {}
   try {
     if (typeof Notifications.addNotificationResponseReceivedListener !== "function") return () => {}
     let active = true
-    void Notifications.getLastNotificationResponseAsync?.().then(response => { if (active && response) handler(response.notification.request.content.data ?? {}) }).catch(() => {})
-    const subscription = Notifications.addNotificationResponseReceivedListener(response => handler(response.notification.request.content.data ?? {}))
+    const deliver = (response: { notification?: { request?: { identifier?: string; content?: { data?: Record<string, unknown> } } } } | null | undefined) => {
+      if (!active || !response) return
+      const id = response.notification?.request?.identifier
+      if (id) {
+        if (handledPushIds.has(id)) return
+        handledPushIds.add(id)
+        if (handledPushIds.size > 100) {
+          const oldest = handledPushIds.values().next().value
+          if (oldest) handledPushIds.delete(oldest)
+        }
+      }
+      handler(response.notification?.request?.content?.data ?? {})
+    }
+    void Notifications.getLastNotificationResponseAsync?.().then(response => {
+      deliver(response)
+      if (response) void Notifications.clearLastNotificationResponseAsync?.().catch(() => {})
+    }).catch(() => {})
+    const subscription = Notifications.addNotificationResponseReceivedListener(response => deliver(response))
     return () => { active = false; subscription.remove() }
   } catch {
     return () => {}

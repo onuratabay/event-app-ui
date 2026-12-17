@@ -1,0 +1,8 @@
+{
+  "CFBundleDisplayName": "Ewent",
+  "NSUserTrackingUsageDescription": "Ewent uses tracking permission only to show you more relevant ads. If you decline, non-personalized ads will be shown and all app features remain available.",
+  "NSLocationWhenInUseUsageDescription": "Ewent uses your location to show nearby events on the map and help you pick an event location.",
+  "NSCameraUsageDescription": "Ewent uses your camera to take profile and event cover photos.",
+  "NSPhotoLibraryUsageDescription": "Ewent accesses your photo library so you can choose profile and event cover photos.",
+  "NSPhotoLibraryAddUsageDescription": "Ewent saves event share cards to your photo library when you choose to save them."
+}

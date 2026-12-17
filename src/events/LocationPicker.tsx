@@ -31,6 +31,20 @@ export function matchCity(value?: string | null) {
   const plain = (text: string) => normalize(text).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i")
   return TURKISH_CITIES.find(city => normalize(city) === wanted) || TURKISH_CITIES.find(city => plain(city) === plain(value)) || ""
 }
+/** Finds the closest Turkish province to GPS coordinates when reverse geocoding is unavailable. */
+export function nearestCity(target: Point): string {
+  let best = ""
+  let bestScore = Infinity
+  const cosLat = Math.cos((target.latitude * Math.PI) / 180)
+  for (const [name, center] of Object.entries(CITY_CENTERS)) {
+    const dLat = target.latitude - center.latitude
+    const dLng = (target.longitude - center.longitude) * cosLat
+    const score = dLat * dLat + dLng * dLng
+    if (score < bestScore) { bestScore = score; best = name }
+  }
+  // ~1.8 deg ≈ 200 km: avoid assigning a Turkish city if the phone is abroad.
+  return bestScore <= 1.8 * 1.8 ? best : ""
+}
 /** Text stored as the event's location: venue, district and city without repeats. */
 export function placeLabel(venue: string, place: PickedPlace | null) {
   const parts = [venue.trim(), place?.district || place?.address || "", place?.city || ""].filter(Boolean)
@@ -60,7 +74,9 @@ export default function LocationPicker({ value, venue, defaultCity, onChange, on
 }) {
   const map = useRef<MapView>(null)
   const latest = useRef(0)
-  const [city, setCity] = useState(value?.city || matchCity(defaultCity))
+  const userPickedCity = useRef(Boolean(value?.city))
+  const [city, setCity] = useState(value?.city || "")
+  const [devicePoint, setDevicePoint] = useState<Point | null>(null)
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<(Point & { label: string })[]>([])
   const [busy, setBusy] = useState<"city" | "search" | "locate" | null>(null)
@@ -70,16 +86,64 @@ export default function LocationPicker({ value, venue, defaultCity, onChange, on
   const [initialRegion] = useState(() => value ? { ...point(value), latitudeDelta: POINT_DELTA, longitudeDelta: POINT_DELTA }
     : preset ? { ...point(preset), latitudeDelta: CITY_DELTA, longitudeDelta: CITY_DELTA } : TURKEY)
   const focus = (target: Point, delta: number) => map.current?.animateToRegion?.({ ...point(target), latitudeDelta: delta, longitudeDelta: delta }, 350)
-  // The profile's city can arrive after the picker opened: then it is chosen and the map moves to it.
+
+  // Prefer the phone's current GPS city over the user's profile/home city.
   useEffect(() => {
-    const next = matchCity(defaultCity)
-    if (value || city || !next) return
-    setCity(next)
-    const center = centerOf(next)
-    if (center) focus(center, CITY_DELTA)
+    if (value || userPickedCity.current) return
+    let active = true
+    const applyCoords = async (coords: Point) => {
+      if (!active || userPickedCity.current) return
+      setDevicePoint(point(coords))
+      let detected = ""
+      try {
+        const [address] = await Location.reverseGeocodeAsync(coords)
+        if (address) detected = matchCity(address.region) || matchCity(address.city)
+      } catch { /* fall back to nearest province below */ }
+      if (!detected) detected = nearestCity(coords)
+      if (!active || userPickedCity.current) return
+      if (detected) setCity(detected)
+      focus(coords, CITY_DELTA)
+    }
+    const detectCurrentCity = async () => {
+      try {
+        let granted = (await Location.getForegroundPermissionsAsync?.())?.granted === true
+        if (!granted) {
+          granted = (await Location.requestForegroundPermissionsAsync?.())?.granted === true
+        }
+        if (!active || userPickedCity.current) return
+        if (!granted) {
+          const fallback = matchCity(defaultCity)
+          if (fallback) {
+            setCity(fallback)
+            const center = centerOf(fallback)
+            if (center) focus(center, CITY_DELTA)
+          }
+          return
+        }
+        const lastKnown = await Location.getLastKnownPositionAsync?.().catch(() => null)
+        if (lastKnown?.coords && active && !userPickedCity.current) {
+          await applyCoords(lastKnown.coords)
+        }
+        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        if (current?.coords && active && !userPickedCity.current) {
+          await applyCoords(current.coords)
+        }
+      } catch {
+        if (!active || userPickedCity.current) return
+        const fallback = matchCity(defaultCity)
+        if (fallback) {
+          setCity(fallback)
+          const center = centerOf(fallback)
+          if (center) focus(center, CITY_DELTA)
+        }
+      }
+    }
+    void detectCurrentCity()
+    return () => { active = false }
   }, [defaultCity])
 
   const pick = async (target: Point) => {
+    userPickedCity.current = true
     const id = ++latest.current
     const coordinate = point(target)
     // The pin moves at once; the district label follows when the geocoder answers.
@@ -88,12 +152,13 @@ export default function LocationPicker({ value, venue, defaultCity, onChange, on
       if (!await canGeocode()) return
       const [address] = await Location.reverseGeocodeAsync(coordinate)
       if (id !== latest.current || !address) return
-      const found = matchCity(address.region) || matchCity(address.city) || city
+      const found = matchCity(address.region) || matchCity(address.city) || nearestCity(coordinate) || city
       if (found !== city) setCity(found)
       onChange({ ...coordinate, city: found, district: address.subregion || address.district || "", address: [address.street, address.streetNumber].filter(Boolean).join(" ") || address.name || "" })
     } catch { /* The coordinates are enough; the district label is optional. */ }
   }
   const chooseCity = async (next: string) => {
+    userPickedCity.current = true
     setCity(next); setResults([])
     if (value && value.city && value.city !== next) onChange(null)
     // Clearing the city also drops the meeting point and zooms back out to the whole country.
@@ -123,8 +188,9 @@ export default function LocationPicker({ value, venue, defaultCity, onChange, on
     finally { setBusy(null) }
   }
   // Suggestions appear from the first letter; when the server has no place search, "Ara" geocodes instead.
-  const suggestions = usePlaceSuggestions(query, value ? point(value) : preset ? point(preset) : null)
+  const suggestions = usePlaceSuggestions(query, value ? point(value) : devicePoint ?? (preset ? point(preset) : null))
   const pickSuggestion = async (suggestion: PlaceSuggestion) => {
+    userPickedCity.current = true
     try {
       const place = await suggestions.resolve(suggestion)
       const target = { latitude: place.latitude, longitude: place.longitude }

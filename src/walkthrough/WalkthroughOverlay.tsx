@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import Svg, { Path, Rect } from "react-native-svg"
 import { SharedBlur } from "../native/SharedBlur"
 import { layoutNotes, type Frame } from "./model"
+import { useI18n } from "../i18n"
 import type { Guide } from "./config"
 
 /** One screen's guide, shown at once: every step's target (null when it is not on screen). */
@@ -27,6 +28,7 @@ function arrowPath(from: { x: number; y: number }, to: { x: number; y: number },
  * handwritten note with an arrow pointing at it, and a single "Anladım" closes it.
  */
 export default function WalkthroughOverlay({ presentation, onDone, onClose }: { presentation: Presentation; onDone: () => void; onClose: () => void }) {
+  const { t } = useI18n()
   // Drawn in the app's own window (not a Modal), so target positions and the sheet share one origin.
   const insets = useSafeAreaInsets()
   const root = useRef<ViewInstance | null>(null)
@@ -70,24 +72,24 @@ export default function WalkthroughOverlay({ presentation, onDone, onClose }: { 
       </Svg>
 
       {pointed.map(note => <View key={`note-${note.index}`} pointerEvents="none" style={[s.note, { left: note.box.x, top: note.box.y, width: note.box.width }]}>
-        <Text style={s.noteTitle}>{guide.steps[note.index].title}</Text>
+        <Text style={s.noteTitle}>{t(guide.steps[note.index].title)}</Text>
       </View>)}
 
       {/* Steps whose target is not on screen (or the preview from the app guide) are read as a list. */}
       {listed.length > 0 && <ScrollView style={[s.list, { top: 56, maxHeight: Math.max(0, height - 56 - footer) }]} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
         {listed.map((step, index) => <View key={step.target} style={s.listItem}>
           <Text style={s.listNumber}>{index + 1}.</Text>
-          <View style={{ flex: 1 }}><Text style={s.noteTitle}>{step.title}</Text></View>
+          <View style={{ flex: 1 }}><Text style={s.noteTitle}>{t(step.title)}</Text></View>
         </View>)}
       </ScrollView>}
 
-      <Pressable accessibilityRole="button" accessibilityLabel="Rehberi geç" onPress={onClose} hitSlop={10} style={[s.skip, { top: 8 }]}>
-        <Text style={s.skipText}>Geç ×</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("Rehberi geç")} onPress={onClose} hitSlop={10} style={[s.skip, { top: 8 }]}>
+        <Text style={s.skipText}>{t("Geç ×")}</Text>
       </Pressable>
       <View style={[s.footer, { paddingBottom: Math.max(14, insets.bottom ? 6 : 14) }]}>
-        <Text accessibilityRole="header" style={s.title}>{guide.title}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Anladım, rehberi kapat" onPress={onDone} style={s.done} testID="walkthrough-done">
-          <Text style={s.doneText}>Anladım</Text>
+        <Text accessibilityRole="header" style={s.title}>{t(guide.title)}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("Anladım, rehberi kapat")} onPress={onDone} style={s.done} testID="walkthrough-done">
+          <Text style={s.doneText}>{t("Anladım")}</Text>
           <Svg width={96} height={10} viewBox="0 0 96 10"><Path d="M3 6C24 2 52 9 93 3" fill="none" stroke={CHALK} strokeWidth={2.2} strokeLinecap="round" /></Svg>
         </Pressable>
       </View>

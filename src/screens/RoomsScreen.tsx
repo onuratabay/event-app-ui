@@ -260,7 +260,7 @@ export default function RoomsScreen({
                       <Box style={[[ui.mt1, ui.flex, ui.itemsCenter, ui.gap2]]}>
                         <Box style={[[ui.flex1, ui.h1, ui.roundedFull, ui.bgWhite8, ui.overflowHidden]]}>
                           <Box style={[[ui.hFull, ui.roundedFull, ui.bgAmber40060], {
-                        width: `${event.currentParticipants / event.minParticipants * 100}%`
+                        width: `${Math.min(100, Math.max(0, event.minParticipants > 0 ? (event.currentParticipants / event.minParticipants) * 100 : 0))}%`
                       }]} />
                         </Box>
                         <Label style={[[ui.text10px, ui.textAmber40070]]}>
