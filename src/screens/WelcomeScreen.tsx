@@ -164,7 +164,8 @@ export default function WelcomeScreen({ navigate }: Props) {
   const [activeIndex, setActiveIndex] = useState(0);
   const activeRef = useRef(0);
   const transitioning = useRef(false);
-  const userInteracted = useRef(false);
+  const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
   // Smooth dissolve transition values: opacity + subtle scale + gentle vertical drift
   const stageOpacity = useRef(new Animated.Value(1)).current;
@@ -176,10 +177,16 @@ export default function WelcomeScreen({ navigate }: Props) {
   const pulse = useRef(new Animated.Value(0)).current;
   const floatVal = useRef(new Animated.Value(0)).current;
 
+  const clearAutoTimer = useCallback(() => {
+    if (autoTimerRef.current) {
+      clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+  }, []);
+
   const transitionToSlide = useCallback(
-    (targetIndex: number, fromUser = true) => {
+    (targetIndex: number) => {
       const clamped = ((targetIndex % SLIDES.length) + SLIDES.length) % SLIDES.length;
-      if (fromUser) userInteracted.current = true;
       if (clamped === activeRef.current || transitioning.current) return;
 
       const isNodeHost = typeof process !== "undefined" && Boolean(process.versions?.node);
@@ -197,7 +204,7 @@ export default function WelcomeScreen({ navigate }: Props) {
         easing: Easing.inOut(Easing.cubic),
         useNativeDriver: true,
       }).start(({ finished }) => {
-        if (!finished) {
+        if (!mountedRef.current || !finished) {
           transitioning.current = false;
           return;
         }
@@ -206,7 +213,7 @@ export default function WelcomeScreen({ navigate }: Props) {
         stageScale.setValue(0.96);
         stageShift.setValue(10);
 
-        // Materialize in smoothly (ease-out fade + restore scale & position)
+        // Materialize in smoothly (ease-in-out fade + restore scale & position)
         Animated.timing(stageOpacity, {
           toValue: 1,
           duration: 460,
@@ -244,6 +251,29 @@ export default function WelcomeScreen({ navigate }: Props) {
     [reduceMotion, stageOpacity, stageScale, stageShift]
   );
 
+  // Continuous auto-rotation: starts immediately once Welcome is visible and resets cleanly after manual swipe/tap.
+  const scheduleNextSlide = useCallback(() => {
+    clearAutoTimer();
+    const isNodeHost = typeof process !== "undefined" && Boolean(process.versions?.node);
+    if (checkingSession || isNodeHost) return;
+    autoTimerRef.current = setTimeout(() => {
+      if (!mountedRef.current) return;
+      transitionToSlide(activeRef.current + 1);
+      scheduleNextSlide();
+    }, 4200);
+  }, [checkingSession, clearAutoTimer, transitionToSlide]);
+
+  const goManual = useCallback(
+    (targetIndex: number) => {
+      transitionToSlide(targetIndex);
+      scheduleNextSlide();
+    },
+    [scheduleNextSlide, transitionToSlide]
+  );
+
+  const goManualRef = useRef(goManual);
+  goManualRef.current = goManual;
+
   // Swipe left/right triggers the dissolve transition (no horizontal carousel sliding).
   const panResponder = useRef(
     PanResponder.create({
@@ -251,17 +281,30 @@ export default function WelcomeScreen({ navigate }: Props) {
         Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
       onPanResponderRelease: (_evt, gesture) => {
         if (gesture.dx < -32) {
-          transitionToSlide(activeRef.current + 1, true);
+          goManualRef.current(activeRef.current + 1);
         } else if (gesture.dx > 32) {
-          transitionToSlide(activeRef.current - 1, true);
+          goManualRef.current(activeRef.current - 1);
         }
       },
     })
   ).current;
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearAutoTimer();
+    };
+  }, [clearAutoTimer]);
+
+  useEffect(() => {
     const isNodeHost = typeof process !== "undefined" && Boolean(process.versions?.node);
-    if (reduceMotion || isNodeHost || typeof Animated.loop !== "function") return;
+    if (checkingSession || reduceMotion || isNodeHost || typeof Animated.loop !== "function") return;
+
+    orbit.setValue(0);
+    breathe.setValue(0);
+    pulse.setValue(0);
+    floatVal.setValue(0);
 
     const orbitAnim = Animated.loop(
       Animated.timing(orbit, { toValue: 1, duration: 18000, easing: Easing.linear, useNativeDriver: true })
@@ -292,19 +335,13 @@ export default function WelcomeScreen({ navigate }: Props) {
       pulseAnim.stop();
       floatAnim.stop();
     };
-  }, [orbit, breathe, pulse, floatVal, reduceMotion]);
+  }, [checkingSession, orbit, breathe, pulse, floatVal, reduceMotion]);
 
-  // Subtle auto-dissolve every 5.8s until the user interacts.
+  // Start the continuous slide loop as soon as the screen is visible.
   useEffect(() => {
-    const isNodeHost = typeof process !== "undefined" && Boolean(process.versions?.node);
-    if (reduceMotion || isNodeHost) return;
-    const timer = setInterval(() => {
-      if (!userInteracted.current) {
-        transitionToSlide(activeRef.current + 1, false);
-      }
-    }, 5800);
-    return () => clearInterval(timer);
-  }, [reduceMotion, transitionToSlide]);
+    scheduleNextSlide();
+    return clearAutoTimer;
+  }, [scheduleNextSlide, clearAutoTimer]);
 
   if (checkingSession) return null;
 
@@ -396,7 +433,7 @@ export default function WelcomeScreen({ navigate }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel={`${idx + 1} / ${SLIDES.length}`}
                 accessibilityState={{ selected: active }}
-                onPress={() => transitionToSlide(idx, true)}
+                onPress={() => goManual(idx)}
                 style={s.dotHit}
               >
                 <View style={[s.dot, active && s.dotActive]} />
