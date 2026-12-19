@@ -24,6 +24,7 @@ import { EMPTY_USER, mapApiEvent, updateStoreUser, useStore } from "../native/St
 import { Box, Field, Label, Picture, Scroll, Touch, openExternal } from "../native/UI";
 import { ui } from "../theme/styles";
 import { AppEvent, AppUser, NavigateFn } from "../types";
+import { useI18n, type AppLanguage } from "../i18n";
 interface Props {
   navigate: NavigateFn;
   isOwn?: boolean;
@@ -66,30 +67,31 @@ function InlineEditField({
       <Label style={[[]]} numberOfLines={1}>{value}</Label>
     </Touch>;
 }
-function InstagramField({ handle, onSave }: { handle: string; onSave: (handle: string) => Promise<void> }) {
+function InstagramField({ handle, onSave, onEditingChange, compactTop = false }: { handle: string; onSave: (handle: string) => Promise<void>; onEditingChange?: (editing: boolean) => void; compactTop?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(handle);
   const [saving, setSaving] = useState(false);
   useWalkthroughScreenBlocker(editing || saving);
+  const setEditMode = (next: boolean) => { setEditing(next); onEditingChange?.(next); };
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    try { await onSave(draft.replace(/^@/, "").trim()); setEditing(false); } catch { /* update() already alerted */ } finally { setSaving(false); }
+    try { await onSave(draft.replace(/^@/, "").trim()); setEditMode(false); } catch { /* update() already alerted */ } finally { setSaving(false); }
   };
   if (editing) return <Box style={[[ui.mt3, ui.flex, ui.itemsCenter, ui.gap2]]}>
       <Label style={profileInstagramStyles.handle}>@</Label>
       <Field value={draft} onChangeText={value => setDraft(value.replace(/^@/, "").replace(/\s/g, "").toLowerCase())} autoFocus autoCapitalize="none" autoCorrect={false} placeholder="kullanici_adi" accessibilityLabel="Instagram kullanıcı adı" style={[[ui.flex1, ui.bgWhite8, ui.border, ui.borderC8a44a40, ui.roundedXl, ui.px3, ui.py25, ui.textSm, ui.textWhite80]]} />
       <Touch onPress={save} disabled={saving} style={[[ui.textXs, ui.px3, ui.py1, ui.roundedLg, ui.text1a1200, ui.fontMedium], { backgroundColor: "#4d5bcb" }]}>Kaydet</Touch>
-      <Touch onPress={() => { setDraft(handle); setEditing(false); }} style={[[ui.textXs, ui.px3, ui.py1, ui.roundedLg, ui.textWhite40, ui.border, ui.borderWhite10]]}>İptal</Touch>
+      <Touch onPress={() => { setDraft(handle); setEditMode(false); }} style={[[ui.textXs, ui.px3, ui.py1, ui.roundedLg, ui.textWhite40, ui.border, ui.borderWhite10]]}>İptal</Touch>
     </Box>;
   // A saved handle can no longer be edited here; tapping it opens Instagram.
-  if (handle) return <Touch accessibilityRole="link" accessibilityLabel={`Instagram profilini aç: @${handle}, gizli`} onPress={() => openExternal(`https://instagram.com/${handle}`)} style={profileInstagramStyles.link}>
+  if (handle) return <Touch accessibilityRole="link" accessibilityLabel={`Instagram profilini aç: @${handle}, gizli`} onPress={() => openExternal(`https://instagram.com/${handle}`)} style={[profileInstagramStyles.link, compactTop && profileInstagramStyles.linkCompactTop]}>
       <InstagramIcon size={19} strokeWidth={1.8} style={profileInstagramStyles.icon} />
       <Label style={profileInstagramStyles.handle}>{`@${handle}`}</Label>
       {/* Shown only on the member's own profile: a lock instead of the word "Özel". */}
       <LockIcon size={13} strokeWidth={1.8} style={profileInstagramStyles.lock} />
     </Touch>;
-  return <Touch accessibilityLabel="Instagram kullanıcı adı ekle" onPress={() => { setDraft(""); setEditing(true); }} style={profileInstagramStyles.link}>
+  return <Touch accessibilityLabel="Instagram kullanıcı adı ekle" onPress={() => { setDraft(""); setEditMode(true); }} style={[profileInstagramStyles.link, compactTop && profileInstagramStyles.linkCompactTop]}>
       <InstagramIcon size={19} strokeWidth={1.8} style={profileInstagramStyles.icon} />
       <Label style={profileInstagramStyles.empty}>@ kullanıcı adını ekle</Label>
     </Touch>;
@@ -158,8 +160,11 @@ export default function ProfileScreen({
     resetSession,
     setData: setStore,
     loadReferences,
-    refreshProfileStats
+    refreshProfileStats,
+    refreshEvents
   } = useStore();
+  const { lang, setPreference } = useI18n();
+  const [instagramEditing, setInstagramEditing] = useState(false);
   const EVENTS = store.events;
   const isOwn = ownProfile && (!userId || userId === store.user.id);
   const [otherUser, setOtherUser] = useState<AppUser | null>(null);
@@ -299,6 +304,18 @@ export default function ProfileScreen({
     } catch (error) { showAlert('İlgi alanları kaydedilemedi', getApiErrorMessage(error)); }
     finally { setSavingInterests(false); }
   };
+  const switchLanguage = (next: AppLanguage) => {
+    if (lang === next) return;
+    setInterestCatalog(null);
+    void setPreference(next).then(() => {
+      void refreshEvents().catch(() => {});
+      if (isOwn && store.user.id) {
+        void getCurrentUser()
+          .then(remote => setStore(p => p.user.id === remote.id ? { ...p, user: updateStoreUser(p.user, remote) } : p))
+          .catch(() => {});
+      }
+    });
+  };
   const myEvents = EVENTS.filter(e => e.host.id === user.id || e.participants.some(p => p.id === user.id));
   if (!isOwn && !otherUser) return <Box style={[[ui.flex1, ui.bg06060e]]}>
     <TopNavBar navigate={navigate} fallback="discover" title="Profil" />
@@ -374,8 +391,40 @@ export default function ProfileScreen({
             </Box>
           </Box>
 
-          {/* Instagram: own profile can add a missing handle; a saved handle only opens Instagram */}
-          {isOwn ? <InstagramField handle={user.instagram.replace(/^@/, "")} onSave={handle => update("instagram", handle)} /> : user.instagram ? <Touch
+          {/* Instagram + quick language switch (own profile) */}
+          {isOwn ? <Box style={instagramEditing ? undefined : profileLanguageStyles.headerRow}>
+            <InstagramField
+              handle={user.instagram.replace(/^@/, "")}
+              onSave={handle => update("instagram", handle)}
+              onEditingChange={setInstagramEditing}
+              compactTop={!instagramEditing}
+            />
+            {!instagramEditing && <Box style={profileLanguageStyles.row}>
+              <Touch
+                accessibilityRole="button"
+                accessibilityLabel="Türkçe"
+                accessibilityState={{ selected: lang === "tr" }}
+                onPress={() => switchLanguage("tr")}
+                style={profileLanguageStyles.hit}
+              >
+                <Label style={[profileLanguageStyles.link, lang === "tr" ? profileLanguageStyles.active : profileLanguageStyles.inactive]}>
+                  Türkçe
+                </Label>
+              </Touch>
+              <Label style={profileLanguageStyles.sep}>·</Label>
+              <Touch
+                accessibilityRole="button"
+                accessibilityLabel="English"
+                accessibilityState={{ selected: lang === "en" }}
+                onPress={() => switchLanguage("en")}
+                style={profileLanguageStyles.hit}
+              >
+                <Label style={[profileLanguageStyles.link, lang === "en" ? profileLanguageStyles.active : profileLanguageStyles.inactive]}>
+                  English
+                </Label>
+              </Touch>
+            </Box>}
+          </Box> : user.instagram ? <Touch
             accessibilityRole="link"
             accessibilityLabel={`Instagram profilini aç: @${user.instagram.replace(/^@/, "")}`}
             onPress={() => openExternal(`https://instagram.com/${user.instagram.replace(/^@/, "")}`)}
@@ -610,6 +659,9 @@ const profileInstagramStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(105,120,255,.22)",
   },
+  linkCompactTop: {
+    marginTop: 0,
+  },
   icon: { color: "#b9c3ff" },
   handle: {
     color: "#f2d889",
@@ -625,4 +677,45 @@ const profileInstagramStyles = StyleSheet.create({
 const profileMessageStyles = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 44, borderRadius: 14 },
   label: { color: palette.text, fontFamily: "Outfit-SemiBold", fontSize: 14 },
+});
+const profileLanguageStyles = StyleSheet.create({
+  headerRow: {
+    marginTop: 14,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: 12,
+    rowGap: 6,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 40,
+  },
+  hit: {
+    minHeight: 36,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  link: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  active: {
+    color: "rgba(255,255,255,0.9)",
+    fontFamily: "Outfit-SemiBold",
+  },
+  inactive: {
+    color: "#b9c3ff",
+    fontFamily: "Outfit-Medium",
+    textDecorationLine: "underline",
+  },
+  sep: {
+    color: "rgba(255,255,255,0.28)",
+    fontSize: 13,
+    lineHeight: 18,
+  },
 });
