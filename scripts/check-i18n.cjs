@@ -105,12 +105,14 @@ async function run() {
     assert.ok(typeof v === "string" && v.trim().length > 0, `Empty translation for "${k}"`)
   }
 
-  // 5. Native iOS InfoPlist locale files
+  // 5. Native iOS InfoPlist & Android strings locale files
   const enLocale = JSON.parse(fs.readFileSync(path.join(root, "locales/en.json"), "utf8"))
   const trLocale = JSON.parse(fs.readFileSync(path.join(root, "locales/tr.json"), "utf8"))
-  assert.deepEqual(Object.keys(enLocale).sort(), Object.keys(trLocale).sort())
-  assert.ok(enLocale.NSUserTrackingUsageDescription.length > 20)
-  assert.ok(trLocale.NSUserTrackingUsageDescription.length > 20)
+  assert.deepEqual(Object.keys(enLocale.ios).sort(), Object.keys(trLocale.ios).sort())
+  assert.ok(enLocale.ios.NSUserTrackingUsageDescription.length > 20)
+  assert.ok(trLocale.ios.NSUserTrackingUsageDescription.length > 20)
+  assert.deepEqual(Object.keys(enLocale.android), ["app_name"])
+  assert.deepEqual(Object.keys(trLocale.android), ["app_name"])
 
   console.log(`check-i18n: OK (${entries.length} EN entries, iOS/Android auto-detect & native locales verified)`)
 }
