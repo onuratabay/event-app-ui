@@ -298,13 +298,27 @@ export default function CreateEventScreen({
   // no fitting cover in the app (the generic fallback does not count). So any newly added interest without a
   // photo, member-proposed or not, asks for one. The server's own `requiresCover` is honoured too.
   const [noStockCover, setNoStockCover] = useState<Record<string, boolean>>({});
+  const [stockCovers, setStockCovers] = useState<Record<string, string[]>>({});
   const needsStockCheck = !!chosenActivity && !matchingCover(chosenActivity.name);
   useEffect(() => {
     const target = chosenActivity;
-    if (!target || !needsStockCheck || target.id in noStockCover) return;
-    getInterestImages(target.id).then(images => setNoStockCover(map => ({ ...map, [target.id]: !images.length }))).catch(() => {});
-  }, [chosenActivity?.id, needsStockCheck]);
+    if (!target || target.id in stockCovers) return;
+    let active = true;
+    getInterestImages(target.id)
+      .then(images => {
+        if (!active) return;
+        const uris = images.map(img => img.data || img.url || "").filter(Boolean);
+        setStockCovers(map => ({ ...map, [target.id]: uris }));
+        setNoStockCover(map => ({ ...map, [target.id]: !images.length }));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [chosenActivity?.id]);
   const coverRequired = coverDemanded === data.activity || !!chosenActivity?.requiresCover || (needsStockCheck && !!chosenActivity && noStockCover[chosenActivity.id] === true);
+  const defaultCoverUri = !coverRequired && chosenActivity
+    ? (stockCovers[chosenActivity.id]?.[0] || matchingCover(chosenActivity.name) || "")
+    : "";
+  const displayedCover = data.coverImage || defaultCoverUri;
   const missingCover = coverRequired && !data.coverImage;
   // The message to participants is required (the server asks for at least 10 characters).
   const descriptionLength = data.description.trim().length;
@@ -341,7 +355,7 @@ export default function CreateEventScreen({
           <GlassCard style={[[ui.overflowHidden, ui.mb4]]}>
             <Box style={[[ui.h48, ui.relative], {}]} gradient={["rgba(105,120,255,0.2)", "rgba(146,125,255,0.15)"]}>
               <Box style={[[ui.fixed, ui.inset0, ui.flex, ui.itemsCenter, ui.justifyCenter]]}>
-                {data.coverImage ? <Picture uri={data.coverImage} style={{ width: "100%", height: "100%" }} /> : <CategoryIcon name={data.activity} size={64} style={{ color: palette.accent, opacity: .5 }} />}
+                {displayedCover ? <Picture uri={displayedCover} style={{ width: "100%", height: "100%" }} /> : <CategoryIcon name={data.activity} size={64} style={{ color: palette.accent, opacity: .5 }} />}
               </Box>
               <Box style={[[ui.fixed, ui.bottom3, ui.left4]]}>
                 <Label style={[[ui.textXs, ui.textWhite60]]}>
@@ -651,36 +665,85 @@ export default function CreateEventScreen({
               <Label style={[[ui.fontDisplay, ui.text3xl, ui.fontLight, ui.textWhite, ui.mb2]]}>
                 Etkinliğine{"\n"}bir yüz ver.
               </Label>
-              {/* Required (new interest without stock images): a clear warning. Optional: we pick one for you. */}
+              {/* Required (new interest without stock images): a clear warning. Optional: show default category cover. */}
               {coverRequired ? <Box accessibilityRole="alert" style={[[ui.rounded2xl, ui.p4], { borderWidth: 1, borderColor: missingCover ? "rgba(239,68,68,.45)" : "rgba(111,208,182,.4)", backgroundColor: missingCover ? "rgba(239,68,68,.10)" : "rgba(111,208,182,.08)", gap: 4 }]}>
                   <Label style={[[ui.textSm, ui.fontSemibold], { color: missingCover ? palette.error : palette.success }]}>{missingCover ? "Kapak fotoğrafı zorunlu" : "Kapak fotoğrafı eklendi"}</Label>
                   <Label style={[[ui.textXs, ui.textWhite60]]}>Bu yeni ilgi alanı için hazır görselimiz yok. Devam etmek için bir fotoğraf yüklemelisin.</Label>
                 </Box> : <Box style={[[ui.rounded2xl, ui.p4], { borderWidth: 1, borderColor: "rgba(105,120,255,.3)", backgroundColor: "rgba(105,120,255,.08)", gap: 4 }]}>
                   <Label style={[[ui.textSm, ui.fontSemibold], { color: "#c7ceff" }]}>İsteğe bağlı</Label>
-                  <Label style={[[ui.textXs, ui.textWhite60]]}>Fotoğraf yüklemezsen senin yerine biz etkinliğine uygun bir kapak görseli seçeriz.</Label>
+                  <Label style={[[ui.textXs, ui.textWhite60]]}>Kategoriye uygun varsayılan görsel hazır. İstersen görseli değiştirip kendi fotoğrafını ekleyebilirsin.</Label>
                 </Box>}
 
-              <Touch style={[[ui.h52, ui.rounded2xl, ui.flex, ui.flexCol, ui.itemsCenter, ui.justifyCenter, ui.gap3], {
-            borderWidth: 1,
-            borderColor: "rgba(255,255,255,0.12)"
-          }]} onPress={async () => {
-            const uri = await selectPhoto();
-            if (uri) setData(p => ({
-              ...p,
-              coverImage: uri
-            }));
-          }}>
-                <GlassFill radius={16} />
-                {data.coverImage && <Picture uri={data.coverImage} style={{
-              width: "100%",
-              height: 130,
-              borderRadius: 16
-            }} />}
-                <CameraIcon size={28} strokeWidth={1.75} style={[[ui.textWhite20]]} />
-                <Label style={[[ui.textSm, ui.textWhite35]]}>
-                  Fotoğraf yükle
-                </Label>
-              </Touch>
+              {displayedCover ? <Box style={[[ui.spaceY3]]}>
+                  <Box style={[[ui.rounded2xl, ui.overflowHidden, ui.relative], {
+                    height: 212,
+                    borderWidth: 1,
+                    borderColor: "rgba(255,255,255,0.14)",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                  }]}>
+                    <Picture uri={displayedCover} accessibilityLabel={data.activity || "Etkinlik kapak görseli"} style={{ width: "100%", height: "100%" }} />
+                    <Box pointerEvents="none" style={{
+                      position: "absolute",
+                      top: 12,
+                      left: 12,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 999,
+                      backgroundColor: "rgba(6,6,14,0.72)",
+                      borderWidth: 1,
+                      borderColor: "rgba(255,255,255,0.16)",
+                    }}>
+                      <Label style={[[ui.textXs, ui.fontMedium, ui.textWhite80]]}>
+                        {data.coverImage ? "Özel görsel" : "Varsayılan kapak"}
+                      </Label>
+                    </Box>
+                  </Box>
+                  <Box style={[[ui.flex, ui.gap2]]}>
+                    <Touch
+                      accessibilityLabel="Görseli değiştir"
+                      style={[[ui.flex1, ui.px4, ui.rounded2xl, ui.flex, ui.itemsCenter, ui.justifyCenter, ui.gap2], {
+                        paddingVertical: 13,
+                        borderWidth: 1,
+                        borderColor: "rgba(139,150,255,0.45)",
+                        backgroundColor: "rgba(105,120,255,0.14)",
+                      }]}
+                      onPress={async () => {
+                        const uri = await selectPhoto();
+                        if (uri) setData(p => ({ ...p, coverImage: uri }));
+                      }}
+                    >
+                      <CameraIcon size={18} strokeWidth={1.8} style={{ color: "#c7ceff" }} />
+                      <Label style={[[ui.textSm, ui.fontSemibold], { color: "#eef1ff" }]}>Görseli değiştir</Label>
+                    </Touch>
+                    {!!data.coverImage && !!defaultCoverUri && <Touch
+                      accessibilityLabel="Varsayılana dön"
+                      style={[[ui.px4, ui.rounded2xl, ui.flex, ui.itemsCenter, ui.justifyCenter], {
+                        paddingVertical: 13,
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.14)",
+                        backgroundColor: "rgba(255,255,255,0.05)",
+                      }]}
+                      onPress={() => setData(p => ({ ...p, coverImage: "" }))}
+                    >
+                      <Label style={[[ui.textXs, ui.fontMedium, ui.textWhite60]]}>Varsayılana dön</Label>
+                    </Touch>}
+                  </Box>
+                </Box> : <Touch style={[[ui.h52, ui.rounded2xl, ui.flex, ui.flexCol, ui.itemsCenter, ui.justifyCenter, ui.gap3], {
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.12)"
+                }]} onPress={async () => {
+                  const uri = await selectPhoto();
+                  if (uri) setData(p => ({
+                    ...p,
+                    coverImage: uri
+                  }));
+                }}>
+                  <GlassFill radius={16} />
+                  <CameraIcon size={28} strokeWidth={1.75} style={[[ui.textWhite20]]} />
+                  <Label style={[[ui.textSm, ui.textWhite35]]}>
+                    Fotoğraf yükle
+                  </Label>
+                </Touch>}
 
 
 

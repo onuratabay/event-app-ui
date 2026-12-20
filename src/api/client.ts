@@ -383,7 +383,7 @@ export const decideInterest = (id: string, decision: 'approved' | 'rejected') =>
 // The catalog is the same for everyone and changes rarely: fetched once per 6 hours per app session.
 // The signal is accepted for compatibility but not passed on, so one screen leaving cannot cancel the shared request.
 /** Stock cover images of an interest (empty for a member-proposed one until an admin adds some). */
-export const getInterestImages = (interestId: string) => request<Array<{ id: string }>>(`/interests/${encodeURIComponent(interestId)}/images`, { background: true })
+export const getInterestImages = (interestId: string) => request<Array<{ id: string; data?: string; url?: string }>>(`/interests/${encodeURIComponent(interestId)}/images`, { background: true })
 export function getMapInterests(_signal?: AbortSignal) {
   const lang = getLanguage()
   return cached(`interests:${lang}`, 6 * HOURS, () => request<Array<{ id: string; name: string; slug: string; levels?: InterestLevel[]; requiresCover?: boolean; featured?: boolean }>>("/interests", { headers: { "Accept-Language": lang } }))

@@ -1104,4 +1104,10 @@ export const EN_SCREEN_STRINGS: Record<string, string> = {
   "yazıyor…": "typing…",
   "'nı kabul ediyorum.": "— I accept.",
   "'ni okudum.": "— I have read.",
+  "Görseli değiştir": "Change cover image",
+  "Varsayılan kapak": "Default cover",
+  "Özel görsel": "Custom image",
+  "Varsayılana dön": "Use default",
+  "Etkinlik kapak görseli": "Event cover image",
+  "Kategoriye uygun varsayılan görsel hazır. İstersen görseli değiştirip kendi fotoğrafını ekleyebilirsin.": "A default cover for this category is ready. You can change it to your own photo anytime.",
 }
