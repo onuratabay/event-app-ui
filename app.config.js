@@ -12,15 +12,17 @@ module.exports = ({ config }) => {
   const mapsKey = process.env.GOOGLE_MAPS_API_KEY?.trim()
 
   const isProductionBuild = process.env.EAS_BUILD_PROFILE === 'production' || process.env.APP_ENV === 'production'
+  const buildPlatform = process.env.EAS_BUILD_PLATFORM?.trim()
   const envAndroidAppId = process.env.ADMOB_ANDROID_APP_ID?.trim()
   const envIosAppId = process.env.ADMOB_IOS_APP_ID?.trim()
+  const androidAdsEnabled = !!process.env.EXPO_PUBLIC_ADMOB_NATIVE_ANDROID?.trim()
 
   if (isProductionBuild) {
-    if (!envAndroidAppId || envAndroidAppId.startsWith(TEST_ADMOB_PREFIX)) {
-      throw new Error('Production build requires a real ADMOB_ANDROID_APP_ID environment variable (Google test ID is forbidden).')
+    if (buildPlatform !== 'android' && (!envIosAppId || envIosAppId.startsWith(TEST_ADMOB_PREFIX))) {
+      throw new Error('Production iOS build requires a real ADMOB_IOS_APP_ID environment variable (Google test ID is forbidden).')
     }
-    if (!envIosAppId || envIosAppId.startsWith(TEST_ADMOB_PREFIX)) {
-      throw new Error('Production build requires a real ADMOB_IOS_APP_ID environment variable (Google test ID is forbidden).')
+    if (buildPlatform === 'android' && androidAdsEnabled && (!envAndroidAppId || envAndroidAppId.startsWith(TEST_ADMOB_PREFIX))) {
+      throw new Error('Production Android build with EXPO_PUBLIC_ADMOB_NATIVE_ANDROID requires a real ADMOB_ANDROID_APP_ID environment variable (Google test ID is forbidden).')
     }
   }
 

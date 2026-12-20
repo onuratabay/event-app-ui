@@ -219,6 +219,8 @@ export function prepareAds(): Promise<boolean> {
 
   inFlightPrepare = (async () => {
     const ads = adsModule()
+    // On Android, if no production ad unit is configured yet, skip UMP & SDK init completely.
+    if (Platform.OS !== "ios" && !nativeUnitId()) return false
 
     // Step 1: Wait until the app is in foreground active state before presenting any consent modal.
     if (ads || trackingModule()) {
